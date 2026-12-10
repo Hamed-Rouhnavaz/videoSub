@@ -44,6 +44,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
   bool _busy = false;
   bool _downloading = false;
   bool _transcribing = false;
+  bool _importing = false;
   String? _wavPath;
   double _audioSeconds = 0;
   double _progress = 0;
@@ -81,6 +82,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
       _busy = false;
       _downloading = false;
       _transcribing = false;
+      _importing = false;
       _status = text;
     });
   }
@@ -136,7 +138,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
           'استخراج صدا موفق بود.\n'
           'زمان پردازش: ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} ثانیه\n'
           'مدت صدا: ${seconds.toStringAsFixed(1)} ثانیه\n'
-          'اگر مدل آماده است، تبدیل به متن را بزنید؛ وگرنه اول مدل را دانلود کنید.',
+          'اگر مدل آماده است، تبدیل به متن را بزنید؛ وگرنه اول مدل را دانلود یا وارد کنید.',
         );
       } else {
         final output = await session.getOutput();
@@ -176,24 +178,41 @@ class _AudioTestPageState extends State<AudioTestPage> {
   }
 
   Future<void> _importModel() async {
-    final picked = await openFile();
-    if (picked == null) return;
-
     setState(() {
       _busy = true;
+      _importing = true;
       _result = '';
-      _status = 'در حال کپی فایل مدل (ممکن است حدود یک دقیقه طول بکشد)...';
     });
+    _startTicker();
 
     try {
+      final picked = await openFile();
+      if (picked == null) {
+        _finish('فایلی انتخاب نشد.');
+        return;
+      }
+
       final dest = await _whisper.getPath(WhisperModel.small);
       await File(dest).parent.create(recursive: true);
-      await File(picked.path).copy(dest);
+
+      final src = File(picked.path);
+      final isCacheCopy = picked.path.contains('/cache/');
+      if (isCacheCopy) {
+        try {
+          await src.rename(dest);
+        } catch (_) {
+          await src.copy(dest);
+          await src.delete();
+        }
+      } else {
+        await src.copy(dest);
+      }
+
       final ok = await _modelReady();
       _finish(
         ok
             ? 'مدل از فایل وارد شد و آماده است.'
-            : 'فایل انتخاب‌شده کوچک‌تر از مدل small است (احتمالاً فایل اشتباه).',
+            : 'فایل انتخاب‌شده کوچک‌تر از مدل small است (احتمالاً فایل اشتباه یا ناقص).',
       );
     } catch (e) {
       _finish('خطا در وارد کردن مدل: $e');
@@ -205,7 +224,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
     if (wav == null) return;
 
     if (!await _modelReady()) {
-      _finish('مدل هنوز آماده نیست. ابتدا دکمه‌ی دانلود مدل را بزنید.');
+      _finish('مدل هنوز آماده نیست. ابتدا مدل را دانلود یا وارد کنید.');
       return;
     }
 
@@ -261,6 +280,11 @@ class _AudioTestPageState extends State<AudioTestPage> {
 
   String get _shownStatus {
     final secs = _clock.elapsed.inSeconds;
+    if (_importing) {
+      return 'در حال انتخاب و آماده‌سازی فایل مدل...\n'
+          '$secs ثانیه گذشته\n'
+          'بعد از انتخاب فایل، کپی فایل بزرگ ممکن است تا چند دقیقه طول بکشد. اپ را نبندید.';
+    }
     if (_downloading) {
       final mb = (_dirBytes / 1048576).toStringAsFixed(0);
       return 'در حال دانلود مدل...\n'
