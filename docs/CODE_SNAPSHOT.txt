@@ -292,6 +292,7 @@ import io.flutter.embedding.android.FlutterActivity
 class MainActivity : FlutterActivity()
 
 # ===== lib/main.dart =====
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
@@ -327,13 +328,75 @@ class AudioTestPage extends StatefulWidget {
 }
 
 class _AudioTestPageState extends State<AudioTestPage> {
+  static const int _modelMinBytes = 450000000;
+  static const double _modelApproxBytes = 487600000;
+
   final WhisperController _whisper = WhisperController();
+  final Stopwatch _clock = Stopwatch();
+  Timer? _ticker;
+
   bool _busy = false;
+  bool _downloading = false;
+  bool _transcribing = false;
   String? _wavPath;
   double _audioSeconds = 0;
   double _progress = 0;
+  int _dirBytes = 0;
   String _status = 'یک ویدیو انتخاب کنید تا صدای آن به WAV تبدیل شود.';
   String _result = '';
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  void _startTicker() {
+    _clock
+      ..reset()
+      ..start();
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (_downloading) _dirBytes = await _modelDirBytes();
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _stopTicker() {
+    _ticker?.cancel();
+    _ticker = null;
+    _clock.stop();
+  }
+
+  void _finish(String text) {
+    _stopTicker();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _downloading = false;
+      _transcribing = false;
+      _status = text;
+    });
+  }
+
+  Future<int> _modelDirBytes() async {
+    try {
+      final dir = Directory(await WhisperController.getModelDir());
+      if (!await dir.exists()) return 0;
+      var total = 0;
+      await for (final e in dir.list()) {
+        if (e is File) total += await e.length();
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<bool> _modelReady() async {
+    final f = File(await _whisper.getPath(WhisperModel.small));
+    return await f.exists() && await f.length() >= _modelMinBytes;
+  }
 
   Future<void> _pickAndExtract() async {
     const group = XTypeGroup(label: 'ویدیو', mimeTypes: ['video/*']);
@@ -361,23 +424,73 @@ class _AudioTestPageState extends State<AudioTestPage> {
       if (ReturnCode.isSuccess(code)) {
         final size = await File(out).length();
         final seconds = (size - 44) / 32000;
-        if (!mounted) return;
-        setState(() {
-          _busy = false;
-          _wavPath = out;
-          _audioSeconds = seconds;
-          _status =
-              'استخراج صدا موفق بود.\n'
-              'زمان پردازش: ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} ثانیه\n'
-              'مدت صدا: ${seconds.toStringAsFixed(1)} ثانیه\n'
-              'حالا دکمه‌ی تبدیل به متن را بزنید.';
-        });
+        _wavPath = out;
+        _audioSeconds = seconds;
+        _finish(
+          'استخراج صدا موفق بود.\n'
+          'زمان پردازش: ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} ثانیه\n'
+          'مدت صدا: ${seconds.toStringAsFixed(1)} ثانیه\n'
+          'اگر مدل آماده است، تبدیل به متن را بزنید؛ وگرنه اول مدل را دانلود کنید.',
+        );
       } else {
         final output = await session.getOutput();
-        _setStatus('خطا در FFmpeg (کد: $code)\n${output ?? ''}');
+        _finish('خطا در FFmpeg (کد: $code)\n${output ?? ''}');
       }
     } catch (e) {
-      _setStatus('خطا: $e');
+      _finish('خطا: $e');
+    }
+  }
+
+  Future<void> _downloadModel() async {
+    setState(() {
+      _busy = true;
+      _downloading = true;
+      _dirBytes = 0;
+      _result = '';
+    });
+    _startTicker();
+
+    try {
+      final f = File(await _whisper.getPath(WhisperModel.small));
+      if (await f.exists() && await f.length() < _modelMinBytes) {
+        await f.delete();
+      }
+      if (!await _modelReady()) {
+        await _whisper.downloadModel(WhisperModel.small);
+      }
+      final ok = await _modelReady();
+      _finish(
+        ok
+            ? 'مدل آماده است.'
+            : 'دانلود ناقص ماند. دوباره امتحان کنید یا فایل مدل را از حافظه وارد کنید.',
+      );
+    } catch (e) {
+      _finish('خطا در دانلود مدل: $e');
+    }
+  }
+
+  Future<void> _importModel() async {
+    final picked = await openFile();
+    if (picked == null) return;
+
+    setState(() {
+      _busy = true;
+      _result = '';
+      _status = 'در حال کپی فایل مدل (ممکن است حدود یک دقیقه طول بکشد)...';
+    });
+
+    try {
+      final dest = await _whisper.getPath(WhisperModel.small);
+      await File(dest).parent.create(recursive: true);
+      await File(picked.path).copy(dest);
+      final ok = await _modelReady();
+      _finish(
+        ok
+            ? 'مدل از فایل وارد شد و آماده است.'
+            : 'فایل انتخاب‌شده کوچک‌تر از مدل small است (احتمالاً فایل اشتباه).',
+      );
+    } catch (e) {
+      _finish('خطا در وارد کردن مدل: $e');
     }
   }
 
@@ -385,17 +498,20 @@ class _AudioTestPageState extends State<AudioTestPage> {
     final wav = _wavPath;
     if (wav == null) return;
 
+    if (!await _modelReady()) {
+      _finish('مدل هنوز آماده نیست. ابتدا دکمه‌ی دانلود مدل را بزنید.');
+      return;
+    }
+
     setState(() {
       _busy = true;
+      _transcribing = true;
       _progress = 0;
       _result = '';
-      _status =
-          'در حال تبدیل صدا به متن...\n'
-          'بار اول مدل دانلود می‌شود (حدود ۴۶۶ مگابایت)، بهتر است روی Wi-Fi باشید.';
     });
+    _startTicker();
 
     try {
-      final sw = Stopwatch()..start();
       final result = await _whisper.transcribe(
         model: WhisperModel.small,
         audioPath: wav,
@@ -406,7 +522,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
           setState(() => _progress = percent.toDouble());
         },
       );
-      sw.stop();
+      final elapsed = _clock.elapsedMilliseconds / 1000;
 
       final buffer = StringBuffer();
       for (final s in result?.transcription.segments ?? []) {
@@ -414,21 +530,19 @@ class _AudioTestPageState extends State<AudioTestPage> {
           '${_fmt(s.fromTs)} --> ${_fmt(s.toTs)}\n${s.text.trim()}\n',
         );
       }
-      final elapsed = sw.elapsedMilliseconds / 1000;
       final factor = _audioSeconds > 0 ? elapsed / _audioSeconds : 0;
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _status =
-            'تبدیل به متن تمام شد.\n'
-            'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه\n'
-            'نسبت به مدت صدا: ${factor.toStringAsFixed(2)} برابر';
-        _result = buffer.isEmpty
-            ? (result?.transcription.text ?? '')
-            : buffer.toString();
-      });
+      final text = buffer.isEmpty
+          ? (result?.transcription.text ?? '')
+          : buffer.toString();
+
+      _finish(
+        'تبدیل به متن تمام شد.\n'
+        'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه\n'
+        'نسبت به مدت صدا: ${factor.toStringAsFixed(2)} برابر',
+      );
+      if (mounted) setState(() => _result = text);
     } catch (e) {
-      _setStatus('خطا: $e');
+      _finish('خطا: $e');
     }
   }
 
@@ -439,12 +553,26 @@ class _AudioTestPageState extends State<AudioTestPage> {
     return '$m:$s.$ms';
   }
 
-  void _setStatus(String text) {
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _status = text;
-    });
+  String get _shownStatus {
+    final secs = _clock.elapsed.inSeconds;
+    if (_downloading) {
+      final mb = (_dirBytes / 1048576).toStringAsFixed(0);
+      return 'در حال دانلود مدل...\n'
+          '$mb مگابایت از حدود ۴۶۶ مگابایت\n'
+          '$secs ثانیه گذشته';
+    }
+    if (_transcribing) {
+      return 'در حال تبدیل صدا به متن...\n$secs ثانیه گذشته';
+    }
+    return _status;
+  }
+
+  double? get _barValue {
+    if (_downloading) {
+      return (_dirBytes / _modelApproxBytes).clamp(0.0, 1.0).toDouble();
+    }
+    if (_transcribing && _progress > 0) return _progress / 100;
+    return null;
   }
 
   @override
@@ -459,21 +587,29 @@ class _AudioTestPageState extends State<AudioTestPage> {
             FilledButton.icon(
               onPressed: _busy ? null : _pickAndExtract,
               icon: const Icon(Icons.video_file),
-              label: const Text('انتخاب ویدیو'),
+              label: const Text('۱. انتخاب ویدیو'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: _busy ? null : _downloadModel,
+              icon: const Icon(Icons.download),
+              label: const Text('۲. دانلود مدل (حدود ۴۶۶ مگابایت)'),
             ),
             const SizedBox(height: 8),
             FilledButton.tonalIcon(
               onPressed: (_busy || _wavPath == null) ? null : _transcribe,
               icon: const Icon(Icons.subtitles),
-              label: const Text('تبدیل به متن (Whisper)'),
+              label: const Text('۳. تبدیل به متن (Whisper)'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _busy ? null : _importModel,
+              child: const Text('وارد کردن فایل مدل از حافظه'),
             ),
             const SizedBox(height: 16),
-            if (_busy)
-              LinearProgressIndicator(
-                value: _progress > 0 ? _progress / 100 : null,
-              ),
+            if (_busy) LinearProgressIndicator(value: _barValue),
             const SizedBox(height: 16),
-            SelectableText(_status),
+            SelectableText(_shownStatus),
             const SizedBox(height: 16),
             SelectableText(_result),
           ],
