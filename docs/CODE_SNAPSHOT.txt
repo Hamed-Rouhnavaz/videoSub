@@ -1,4 +1,4 @@
-]633;E;echo '# pubspec.yaml';c1c0b1ad-2d0b-441b-b465-73e77fc04f5d]633;C# pubspec.yaml
+]633;E;echo '# pubspec.yaml';9ecfc34b-2967-4a70-bb4e-6cb1f606d6db]633;C# pubspec.yaml
 name: video_sub
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
@@ -330,25 +330,29 @@ class AudioTestPage extends StatefulWidget {
 class _AudioTestPageState extends State<AudioTestPage> {
   static const int _modelMinBytes = 450000000;
   static const double _modelApproxBytes = 487600000;
+  static const String _defaultModelUrl =
+      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin';
 
   final WhisperController _whisper = WhisperController();
+  final TextEditingController _urlController =
+      TextEditingController(text: _defaultModelUrl);
   final Stopwatch _clock = Stopwatch();
   Timer? _ticker;
 
   bool _busy = false;
   bool _downloading = false;
   bool _transcribing = false;
-  bool _importing = false;
   String? _wavPath;
   double _audioSeconds = 0;
   double _progress = 0;
-  int _dirBytes = 0;
+  int _receivedBytes = 0;
   String _status = 'یک ویدیو انتخاب کنید تا صدای آن به WAV تبدیل شود.';
   String _result = '';
 
   @override
   void dispose() {
     _ticker?.cancel();
+    _urlController.dispose();
     super.dispose();
   }
 
@@ -357,8 +361,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
       ..reset()
       ..start();
     _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) async {
-      if (_downloading) _dirBytes = await _modelDirBytes();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -376,23 +379,8 @@ class _AudioTestPageState extends State<AudioTestPage> {
       _busy = false;
       _downloading = false;
       _transcribing = false;
-      _importing = false;
       _status = text;
     });
-  }
-
-  Future<int> _modelDirBytes() async {
-    try {
-      final dir = Directory(await WhisperController.getModelDir());
-      if (!await dir.exists()) return 0;
-      var total = 0;
-      await for (final e in dir.list()) {
-        if (e is File) total += await e.length();
-      }
-      return total;
-    } catch (_) {
-      return 0;
-    }
   }
 
   Future<bool> _modelReady() async {
@@ -432,7 +420,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
           'استخراج صدا موفق بود.\n'
           'زمان پردازش: ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} ثانیه\n'
           'مدت صدا: ${seconds.toStringAsFixed(1)} ثانیه\n'
-          'اگر مدل آماده است، تبدیل به متن را بزنید؛ وگرنه اول مدل را دانلود یا وارد کنید.',
+          'اگر مدل آماده است، تبدیل به متن را بزنید؛ وگرنه اول مدل را دانلود کنید.',
         );
       } else {
         final output = await session.getOutput();
@@ -444,72 +432,70 @@ class _AudioTestPageState extends State<AudioTestPage> {
   }
 
   Future<void> _downloadModel() async {
+    final url = _urlController.text.trim();
+    if (url.isEmpty) {
+      _finish('آدرس مدل خالی است.');
+      return;
+    }
+
     setState(() {
       _busy = true;
       _downloading = true;
-      _dirBytes = 0;
+      _receivedBytes = 0;
       _result = '';
     });
     _startTicker();
 
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
     try {
-      final f = File(await _whisper.getPath(WhisperModel.small));
-      if (await f.exists() && await f.length() < _modelMinBytes) {
-        await f.delete();
-      }
-      if (!await _modelReady()) {
-        await _whisper.downloadModel(WhisperModel.small);
-      }
-      final ok = await _modelReady();
-      _finish(
-        ok
-            ? 'مدل آماده است.'
-            : 'دانلود ناقص ماند. دوباره امتحان کنید یا فایل مدل را از حافظه وارد کنید.',
-      );
-    } catch (e) {
-      _finish('خطا در دانلود مدل: $e');
-    }
-  }
+      final dest = await _whisper.getPath(WhisperModel.small);
+      final tmp = File('$dest.part');
+      await tmp.parent.create(recursive: true);
+      if (await tmp.exists()) await tmp.delete();
 
-  Future<void> _importModel() async {
-    setState(() {
-      _busy = true;
-      _importing = true;
-      _result = '';
-    });
-    _startTicker();
-
-    try {
-      final picked = await openFile();
-      if (picked == null) {
-        _finish('فایلی انتخاب نشد.');
+      final request = await client.getUrl(Uri.parse(url));
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        _finish('خطای سرور: کد ${response.statusCode}');
         return;
       }
 
-      final dest = await _whisper.getPath(WhisperModel.small);
-      await File(dest).parent.create(recursive: true);
-
-      final src = File(picked.path);
-      final isCacheCopy = picked.path.contains('/cache/');
-      if (isCacheCopy) {
-        try {
-          await src.rename(dest);
-        } catch (_) {
-          await src.copy(dest);
-          await src.delete();
+      final sink = tmp.openWrite();
+      try {
+        await for (final chunk
+            in response.timeout(const Duration(seconds: 30))) {
+          sink.add(chunk);
+          _receivedBytes += chunk.length;
         }
-      } else {
-        await src.copy(dest);
+      } finally {
+        await sink.flush();
+        await sink.close();
       }
 
-      final ok = await _modelReady();
+      if (_receivedBytes < _modelMinBytes) {
+        await tmp.delete();
+        _finish(
+          'فایل دریافت‌شده ناقص است (${(_receivedBytes / 1048576).toStringAsFixed(1)} مگابایت). دوباره امتحان کنید.',
+        );
+        return;
+      }
+
+      final destFile = File(dest);
+      if (await destFile.exists()) await destFile.delete();
+      await tmp.rename(dest);
+
       _finish(
-        ok
-            ? 'مدل از فایل وارد شد و آماده است.'
-            : 'فایل انتخاب‌شده کوچک‌تر از مدل small است (احتمالاً فایل اشتباه یا ناقص).',
+        (await _modelReady())
+            ? 'مدل دانلود شد و آماده است.'
+            : 'دانلود تمام شد ولی فایل مدل معتبر به نظر نمی‌رسد.',
       );
+    } on TimeoutException {
+      _finish('ارتباط با سرور قطع شد یا داده‌ای نرسید (مهلت تمام شد).');
     } catch (e) {
-      _finish('خطا در وارد کردن مدل: $e');
+      _finish('خطا در دانلود مدل: $e');
+    } finally {
+      client.close(force: true);
     }
   }
 
@@ -518,7 +504,7 @@ class _AudioTestPageState extends State<AudioTestPage> {
     if (wav == null) return;
 
     if (!await _modelReady()) {
-      _finish('مدل هنوز آماده نیست. ابتدا مدل را دانلود یا وارد کنید.');
+      _finish('مدل هنوز آماده نیست. ابتدا مدل را دانلود کنید.');
       return;
     }
 
@@ -574,13 +560,12 @@ class _AudioTestPageState extends State<AudioTestPage> {
 
   String get _shownStatus {
     final secs = _clock.elapsed.inSeconds;
-    if (_importing) {
-      return 'در حال انتخاب و آماده‌سازی فایل مدل...\n'
-          '$secs ثانیه گذشته\n'
-          'بعد از انتخاب فایل، کپی فایل بزرگ ممکن است تا چند دقیقه طول بکشد. اپ را نبندید.';
-    }
     if (_downloading) {
-      final mb = (_dirBytes / 1048576).toStringAsFixed(0);
+      if (_receivedBytes == 0) {
+        return 'در حال اتصال به سرور...\n$secs ثانیه گذشته\n'
+            '(اگر بعد از ۲۰ ثانیه پیام خطا نیامد، منتظر بمانید یا VPN را چک کنید)';
+      }
+      final mb = (_receivedBytes / 1048576).toStringAsFixed(0);
       return 'در حال دانلود مدل...\n'
           '$mb مگابایت از حدود ۴۶۶ مگابایت\n'
           '$secs ثانیه گذشته';
@@ -592,8 +577,8 @@ class _AudioTestPageState extends State<AudioTestPage> {
   }
 
   double? get _barValue {
-    if (_downloading) {
-      return (_dirBytes / _modelApproxBytes).clamp(0.0, 1.0).toDouble();
+    if (_downloading && _receivedBytes > 0) {
+      return (_receivedBytes / _modelApproxBytes).clamp(0.0, 1.0).toDouble();
     }
     if (_transcribing && _progress > 0) return _progress / 100;
     return null;
@@ -614,6 +599,18 @@ class _AudioTestPageState extends State<AudioTestPage> {
               label: const Text('۱. انتخاب ویدیو'),
             ),
             const SizedBox(height: 8),
+            TextField(
+              controller: _urlController,
+              enabled: !_busy,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontSize: 12),
+              decoration: const InputDecoration(
+                labelText: 'آدرس فایل مدل',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
             FilledButton.tonalIcon(
               onPressed: _busy ? null : _downloadModel,
               icon: const Icon(Icons.download),
@@ -624,11 +621,6 @@ class _AudioTestPageState extends State<AudioTestPage> {
               onPressed: (_busy || _wavPath == null) ? null : _transcribe,
               icon: const Icon(Icons.subtitles),
               label: const Text('۳. تبدیل به متن (Whisper)'),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _busy ? null : _importModel,
-              child: const Text('وارد کردن فایل مدل از حافظه'),
             ),
             const SizedBox(height: 16),
             if (_busy) LinearProgressIndicator(value: _barValue),
