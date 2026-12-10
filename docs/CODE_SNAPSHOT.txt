@@ -1,4 +1,4 @@
-]633;E;echo '# pubspec.yaml';9300dc94-20b7-49bd-8576-5ca5d2b1cc4e]633;C# pubspec.yaml
+]633;E;echo '# pubspec.yaml';0ce06e59-f97f-4643-9ecf-c6fe2112ccb9]633;C# pubspec.yaml
 name: video_sub
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
@@ -138,6 +138,12 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/videosub.jks
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=videosub.jks\n' "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+
+      - name: Accept Android licenses and install NDK 29
+        run: |
+          SDKM="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null
+          "$SDKM" "ndk;29.0.13113456"
 
       - name: Get packages
         run: flutter pub get
