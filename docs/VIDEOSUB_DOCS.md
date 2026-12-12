@@ -75,3 +75,11 @@
 ۲. کلید امضای جدید، چهار Secret، workflow ساخت APK و تنظیم امضا در Gradle. اولین ساخت به‌خاطر مشکل در Secretها شکست خورد و بعد از ذخیره‌ی دوباره‌ی آن‌ها ساخت امضاشده موفق شد و اپ خالی روی گوشی نصب شد.
 ۳. ساخت این سند.
 ۴. افزودن FFmpeg (ffmpeg_kit_flutter_new_min نسخه‌ی 3.6.2، به‌همراه file_selector 1.0.4 و path_provider) و یک صفحه‌ی آزمایشی که صدای ویدیو را به WAV تک‌کاناله ۱۶ کیلوهرتز تبدیل می‌کند. آزمایش روی گوشی موفق بود.
+## ۹. وضعیت فعلی (گام ۱۰: زیرنویس روی ویدیو)
+
+- روش کار: همه‌ی فایل‌ها با ترمینال ساخته می‌شوند (cat و heredoc، هر فایل یک دستور کوتاه). ذخیره و ارسال با bash tool/ship.sh "پیام commit" (تحلیل، عکس فوری کد، commit و push).
+- ساختار lib: main و home_page و home_body (صفحه‌ی اصلی)، pipeline و pipeline_setup و pipeline_run و pipeline_text (وضعیت و منطق)، audio_extractor و audio_chunker و chunk_planner و frame_analysis و wav_utils (صدا و سکوت‌یاب)، whisper_engine و model_downloader (تشخیص گفتار و دانلود مدل)، models (رابط SpeechEngine)، player_page و video_with_subtitles و subtitle_overlay و segment_list و edit_dialog و time_stepper (نمایش و ویرایش زیرنویس روی ویدیو).
+- تشخیص گفتار پشت رابط SpeechEngine است تا بعداً موتور Groq اضافه شود. صدا با سکوت‌یاب به تکه‌های حداکثر ۲۵ ثانیه شکسته می‌شود.
+- زیرنویس با video_player و یک لایه‌ی Flutter روی ویدیو نمایش داده می‌شود و با لمس قابل ویرایش است (متن، زمان شروع و پایان، حذف). این فقط پیش‌نمایش داخل اپ است.
+- نتیجه‌ی آزمایش Whisper small روی گوشی: حدود ۱۰ برابر مدت صدا و دقت فارسی پایین. مدل ۴۶۶ مگابایتی با HttpClient خودمان (و VPN) دانلود می‌شود؛ انتخاب فایل مدل از My Files جواب نداد.
+- کارهای بعدی: ۱) خروجی ویدیو با زیرنویس سوخته (اول بررسی FFmpeg برای فونت و حروف‌چینی فارسی) ۲) ذخیره‌ی SRT ۳) موتور Groq با کلید خود کاربر ۴) استایل زیرنویس، بریدن، حذف نویز، ترجمه.

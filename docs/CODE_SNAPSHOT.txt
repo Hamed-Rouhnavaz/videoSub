@@ -1,4 +1,4 @@
-]633;E;echo '# pubspec.yaml';9ecfc34b-2967-4a70-bb4e-6cb1f606d6db]633;C# pubspec.yaml
+# pubspec.yaml
 name: video_sub
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
@@ -39,6 +39,7 @@ dependencies:
   file_selector: 1.0.4
   path_provider: ^2.1.6
   whisper_wrapper: 3.0.3
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:
@@ -284,23 +285,412 @@ flutter {
     </queries>
 </manifest>
 
-# android/app/src/main/kotlin/com/videosub/video_sub/MainActivity.kt
-package com.videosub.video_sub
+# ===== lib/audio_chunker.dart =====
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
-import io.flutter.embedding.android.FlutterActivity
+import 'chunk_planner.dart';
+import 'frame_analysis.dart';
+import 'wav_utils.dart';
 
-class MainActivity : FlutterActivity()
+class AudioChunk {
+  const AudioChunk(this.index, this.startMs, this.endMs, this.path);
 
-# ===== lib/main.dart =====
-import 'dart:async';
+  final int index;
+  final int startMs;
+  final int endMs;
+  final String path;
+
+  Duration get start => Duration(milliseconds: startMs);
+}
+
+class ChunkPlan {
+  const ChunkPlan(this.chunks, this.skipped);
+
+  final List<AudioChunk> chunks;
+  final int skipped;
+}
+
+/// Splits a 16 kHz mono WAV at silences into chunks of at most 25 seconds.
+Future<ChunkPlan> splitAudio(String wavPath, String outDir) {
+  return Isolate.run(() => _splitSync(wavPath, outDir));
+}
+
+ChunkPlan _splitSync(String wavPath, String outDir) {
+  final bytes = File(wavPath).readAsBytesSync();
+  final (offset, length) = findWavData(bytes);
+  final frames = (length ~/ 2) ~/ frameSamples;
+  if (frames == 0) return const ChunkPlan([], 0);
+
+  final view = ByteData.sublistView(
+    bytes,
+    offset,
+    offset + frames * frameSamples * 2,
+  );
+  final silent = silenceMask(frameRms(view, frames));
+  final bounds = planBounds(frames, silenceRuns(silent, 15));
+
+  final dir = Directory(outDir);
+  if (dir.existsSync()) dir.deleteSync(recursive: true);
+  dir.createSync(recursive: true);
+
+  final chunks = <AudioChunk>[];
+  var skipped = 0;
+  for (final (s, e) in bounds) {
+    var voiced = 0;
+    for (var i = s; i < e; i++) {
+      if (!silent[i]) voiced++;
+    }
+    if (voiced < 10) {
+      skipped++;
+      continue;
+    }
+    final pcm = Uint8List.sublistView(
+      bytes,
+      offset + s * frameSamples * 2,
+      offset + e * frameSamples * 2,
+    );
+    final name = chunks.length.toString().padLeft(4, '0');
+    final path = '$outDir/chunk_$name.wav';
+    File(path).writeAsBytesSync(buildWavFile(pcm));
+    chunks.add(AudioChunk(chunks.length, s * frameMs, e * frameMs, path));
+  }
+  return ChunkPlan(chunks, skipped);
+}
+
+# ===== lib/audio_extractor.dart =====
 import 'dart:io';
 
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
-import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:whisper_wrapper/whisper_wrapper.dart';
+
+import 'models.dart';
+
+class ExtractedAudio {
+  const ExtractedAudio(this.path, this.seconds);
+
+  final String path;
+  final double seconds;
+}
+
+/// Extracts mono 16 kHz PCM16 WAV audio from a video file.
+Future<ExtractedAudio> extractAudio(String videoPath) async {
+  final dir = await getTemporaryDirectory();
+  final out = '${dir.path}/audio_test.wav';
+  final session = await FFmpegKit.execute(
+    '-y -i "$videoPath" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$out"',
+  );
+  final code = await session.getReturnCode();
+  if (!ReturnCode.isSuccess(code)) {
+    final output = await session.getOutput();
+    throw EngineException('خطا در FFmpeg (کد: $code)\n${output ?? ''}');
+  }
+  final size = await File(out).length();
+  return ExtractedAudio(out, (size - 44) / 32000);
+}
+
+# ===== lib/chunk_planner.dart =====
+import 'frame_analysis.dart';
+
+int? _pickCut(List<(int, int)> runs, int start, int minOff, int maxOff) {
+  int? best;
+  var bestLen = 0;
+  for (final r in runs) {
+    final mid = (r.$1 + r.$2) ~/ 2;
+    if (mid <= start + minOff || mid > start + maxOff) continue;
+    if (r.$2 - r.$1 > bestLen) {
+      bestLen = r.$2 - r.$1;
+      best = mid;
+    }
+  }
+  return best;
+}
+
+/// Cuts [0, frames) into pieces of at most 25 seconds, preferably in silences.
+List<(int, int)> planBounds(int frames, List<(int, int)> runs) {
+  const maxFrames = 25 * framesPerSecond;
+  const preferMin = 10 * framesPerSecond;
+  const hardMin = 4 * framesPerSecond;
+  final bounds = <(int, int)>[];
+  var start = 0;
+  while (start < frames) {
+    var end = frames;
+    if (frames - start > maxFrames) {
+      end = _pickCut(runs, start, preferMin, maxFrames) ??
+          _pickCut(runs, start, hardMin, maxFrames) ??
+          start + maxFrames;
+    }
+    bounds.add((start, end));
+    start = end;
+  }
+  return bounds;
+}
+
+# ===== lib/edit_dialog.dart =====
+import 'package:flutter/material.dart';
+
+import 'models.dart';
+import 'time_stepper.dart';
+
+/// Returns 'save', 'delete' or null (cancelled).
+Future<String?> showEditDialog(BuildContext context, SubtitleSegment seg) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _EditDialog(seg: seg),
+  );
+}
+
+class _EditDialog extends StatefulWidget {
+  const _EditDialog({required this.seg});
+
+  final SubtitleSegment seg;
+
+  @override
+  State<_EditDialog> createState() => _EditDialogState();
+}
+
+class _EditDialogState extends State<_EditDialog> {
+  late final TextEditingController _text;
+  late Duration _start;
+  late Duration _end;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(text: widget.seg.text);
+    _start = widget.seg.start;
+    _end = widget.seg.end;
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    widget.seg.text = _text.text.trim();
+    widget.seg.start = _start;
+    widget.seg.end = _end > _start
+        ? _end
+        : _start + const Duration(milliseconds: 500);
+    Navigator.of(context).pop('save');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nav = Navigator.of(context);
+    return AlertDialog(
+      title: const Text('ویرایش زیرنویس'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _text, minLines: 2, maxLines: 5),
+            TimeStepper(
+              label: 'شروع',
+              value: _start,
+              onChanged: (d) => setState(() => _start = d),
+            ),
+            TimeStepper(
+              label: 'پایان',
+              value: _end,
+              onChanged: (d) => setState(() => _end = d),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => nav.pop('delete'),
+          child: const Text('حذف'),
+        ),
+        TextButton(onPressed: () => nav.pop(), child: const Text('انصراف')),
+        FilledButton(onPressed: _save, child: const Text('ذخیره')),
+      ],
+    );
+  }
+}
+
+# ===== lib/frame_analysis.dart =====
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+const int frameSamples = 320;
+const int frameMs = 20;
+const int framesPerSecond = 50;
+
+Float64List frameRms(ByteData pcm, int frames) {
+  final rms = Float64List(frames);
+  for (var f = 0; f < frames; f++) {
+    var sum = 0.0;
+    final base = f * frameSamples * 2;
+    for (var i = 0; i < frameSamples; i++) {
+      final s = pcm.getInt16(base + i * 2, Endian.little);
+      sum += s * s;
+    }
+    rms[f] = math.sqrt(sum / frameSamples);
+  }
+  return rms;
+}
+
+List<bool> silenceMask(Float64List rms) {
+  final sorted = Float64List.fromList(rms)..sort();
+  final floor = sorted[(rms.length * 0.1).floor()];
+  final threshold = math.max(floor * 3, 200.0);
+  return List<bool>.generate(rms.length, (f) => rms[f] < threshold);
+}
+
+List<(int, int)> silenceRuns(List<bool> silent, int minFrames) {
+  final runs = <(int, int)>[];
+  var f = 0;
+  while (f < silent.length) {
+    if (!silent[f]) {
+      f++;
+      continue;
+    }
+    var e = f;
+    while (e < silent.length && silent[e]) {
+      e++;
+    }
+    if (e - f >= minFrames) runs.add((f, e));
+    f = e;
+  }
+  return runs;
+}
+
+# ===== lib/home_body.dart =====
+import 'package:flutter/material.dart';
+
+import 'pipeline.dart';
+import 'pipeline_run.dart';
+import 'pipeline_setup.dart';
+import 'pipeline_text.dart';
+
+class HomeBody extends StatelessWidget {
+  const HomeBody({
+    super.key,
+    required this.p,
+    required this.url,
+    required this.onOpenPlayer,
+  });
+
+  final Pipeline p;
+  final TextEditingController url;
+  final VoidCallback onOpenPlayer;
+
+  @override
+  Widget build(BuildContext context) {
+    final transcribing = p.phase == Phase.transcribing;
+    final canPlay = !p.busy && p.segments.isNotEmpty && p.videoPath != null;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.icon(
+            onPressed: p.busy ? null : p.pickVideo,
+            icon: const Icon(Icons.video_file),
+            label: const Text('۱. انتخاب ویدیو'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: url,
+            enabled: !p.busy,
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(fontSize: 12),
+            decoration: const InputDecoration(
+              labelText: 'آدرس فایل مدل',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: p.busy ? null : () => p.downloadModel(url.text.trim()),
+            icon: const Icon(Icons.download),
+            label: const Text('۲. دانلود مدل (فقط یک بار)'),
+          ),
+          const SizedBox(height: 8),
+          if (transcribing)
+            OutlinedButton.icon(
+              onPressed: p.cancelRequested ? null : p.cancel,
+              icon: const Icon(Icons.stop),
+              label: const Text('توقف'),
+            )
+          else
+            FilledButton.tonalIcon(
+              onPressed: (p.busy || p.wavPath == null) ? null : p.makeSubtitles,
+              icon: const Icon(Icons.subtitles),
+              label: const Text('۳. ساخت زیرنویس'),
+            ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: canPlay ? onOpenPlayer : null,
+            icon: const Icon(Icons.play_circle),
+            label: const Text('۴. مشاهده و ویرایش روی ویدیو'),
+          ),
+          const SizedBox(height: 16),
+          if (p.busy) LinearProgressIndicator(value: p.barValue),
+          const SizedBox(height: 16),
+          Text(p.shownStatus),
+        ],
+      ),
+    );
+  }
+}
+
+# ===== lib/home_page.dart =====
+import 'package:flutter/material.dart';
+
+import 'home_body.dart';
+import 'pipeline.dart';
+import 'player_page.dart';
+import 'whisper_engine.dart';
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  final Pipeline _p = Pipeline();
+  final TextEditingController _url =
+      TextEditingController(text: WhisperEngine.defaultModelUrl);
+
+  @override
+  void dispose() {
+    _p.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _openPlayer() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => PlayerPage(pipeline: _p)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _p,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(title: const Text('videoSub')),
+        body: HomeBody(p: _p, url: _url, onOpenPlayer: _openPlayer),
+      ),
+    );
+  }
+}
+
+# ===== lib/main.dart =====
+import 'package:flutter/material.dart';
+
+import 'home_page.dart';
 
 void main() => runApp(const VideoSubApp());
 
@@ -315,322 +705,705 @@ class VideoSubApp extends StatelessWidget {
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
       builder: (context, child) =>
           Directionality(textDirection: TextDirection.rtl, child: child!),
-      home: const AudioTestPage(),
+      home: const HomePage(),
     );
   }
 }
 
-class AudioTestPage extends StatefulWidget {
-  const AudioTestPage({super.key});
+# ===== lib/model_downloader.dart =====
+import 'dart:async';
+import 'dart:io';
 
-  @override
-  State<AudioTestPage> createState() => _AudioTestPageState();
+import 'models.dart';
+
+Future<void> downloadFile({
+  required String url,
+  required String destPath,
+  required int minBytes,
+  required void Function(int received) onBytes,
+}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  var received = 0;
+  try {
+    final tmp = File('$destPath.part');
+    await tmp.parent.create(recursive: true);
+    if (await tmp.exists()) await tmp.delete();
+
+    final request = await client.getUrl(Uri.parse(url));
+    final response = await request.close();
+    if (response.statusCode != 200) {
+      throw EngineException('خطای سرور: کد ${response.statusCode}');
+    }
+
+    final sink = tmp.openWrite();
+    try {
+      await for (final c in response.timeout(const Duration(seconds: 30))) {
+        sink.add(c);
+        received += c.length;
+        onBytes(received);
+      }
+    } finally {
+      await sink.flush();
+      await sink.close();
+    }
+
+    if (received < minBytes) {
+      await tmp.delete();
+      final mb = (received / 1048576).toStringAsFixed(1);
+      throw EngineException('فایل دریافت‌شده ناقص است ($mb مگابایت).');
+    }
+    final dest = File(destPath);
+    if (await dest.exists()) await dest.delete();
+    await tmp.rename(destPath);
+  } on TimeoutException {
+    throw const EngineException('ارتباط با سرور قطع شد (مهلت تمام شد).');
+  } on EngineException {
+    rethrow;
+  } catch (e) {
+    throw EngineException('خطا در دانلود مدل: $e');
+  } finally {
+    client.close(force: true);
+  }
 }
 
-class _AudioTestPageState extends State<AudioTestPage> {
-  static const int _modelMinBytes = 450000000;
-  static const double _modelApproxBytes = 487600000;
-  static const String _defaultModelUrl =
-      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin';
+# ===== lib/models.dart =====
+class EngineException implements Exception {
+  const EngineException(this.message);
 
-  final WhisperController _whisper = WhisperController();
-  final TextEditingController _urlController =
-      TextEditingController(text: _defaultModelUrl);
-  final Stopwatch _clock = Stopwatch();
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class SubtitleSegment {
+  SubtitleSegment(this.start, this.end, this.text);
+
+  Duration start;
+  Duration end;
+  String text;
+}
+
+abstract class SpeechEngine {
+  String get name;
+
+  Future<void> prepare();
+
+  Future<List<SubtitleSegment>> transcribe(String wavPath, Duration offset);
+
+  Future<void> release();
+}
+
+# ===== lib/pipeline.dart =====
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+import 'whisper_engine.dart';
+
+enum Phase { idle, extracting, downloading, analyzing, transcribing }
+
+class Pipeline extends ChangeNotifier {
+  final WhisperEngine engine = WhisperEngine();
+  final List<SubtitleSegment> segments = [];
+  final Stopwatch clock = Stopwatch();
   Timer? _ticker;
 
-  bool _busy = false;
-  bool _downloading = false;
-  bool _transcribing = false;
-  String? _wavPath;
-  double _audioSeconds = 0;
-  double _progress = 0;
-  int _receivedBytes = 0;
-  String _status = 'یک ویدیو انتخاب کنید تا صدای آن به WAV تبدیل شود.';
-  String _result = '';
+  Phase phase = Phase.idle;
+  bool cancelRequested = false;
+  String? videoPath;
+  String? wavPath;
+  double audioSeconds = 0;
+  int receivedBytes = 0;
+  int chunksDone = 0;
+  int chunksTotal = 0;
+  int doneAudioMs = 0;
+  int totalAudioMs = 0;
+  String status = 'یک ویدیو انتخاب کنید.';
+
+  bool get busy => phase != Phase.idle;
+
+  void refresh() => notifyListeners();
+
+  void begin(Phase p) {
+    phase = p;
+    clock
+      ..reset()
+      ..start();
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => refresh());
+    refresh();
+  }
+
+  void end(String text) {
+    _ticker?.cancel();
+    _ticker = null;
+    clock.stop();
+    phase = Phase.idle;
+    status = text;
+    refresh();
+  }
 
   @override
   void dispose() {
     _ticker?.cancel();
-    _urlController.dispose();
     super.dispose();
   }
+}
 
-  void _startTicker() {
-    _clock
-      ..reset()
-      ..start();
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
+# ===== lib/pipeline_run.dart =====
+import 'package:path_provider/path_provider.dart';
+
+import 'audio_chunker.dart';
+import 'models.dart';
+import 'pipeline.dart';
+
+extension PipelineRun on Pipeline {
+  void cancel() {
+    cancelRequested = true;
+    refresh();
   }
 
-  void _stopTicker() {
-    _ticker?.cancel();
-    _ticker = null;
-    _clock.stop();
-  }
+  Future<void> makeSubtitles() async {
+    final wav = wavPath;
+    if (wav == null) return;
+    cancelRequested = false;
+    segments.clear();
+    chunksDone = 0;
+    chunksTotal = 0;
+    doneAudioMs = 0;
+    totalAudioMs = 0;
+    begin(Phase.analyzing);
 
-  void _finish(String text) {
-    _stopTicker();
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _downloading = false;
-      _transcribing = false;
-      _status = text;
-    });
-  }
+    try {
+      await engine.prepare();
+      final tmp = await getTemporaryDirectory();
+      final plan = await splitAudio(wav, '${tmp.path}/chunks');
+      if (plan.chunks.isEmpty) {
+        end('گفتاری در صدا پیدا نشد.');
+        return;
+      }
+      chunksTotal = plan.chunks.length;
+      totalAudioMs = plan.chunks.fold(0, (a, c) => a + c.endMs - c.startMs);
+      phase = Phase.transcribing;
+      refresh();
 
-  Future<bool> _modelReady() async {
-    final f = File(await _whisper.getPath(WhisperModel.small));
-    return await f.exists() && await f.length() >= _modelMinBytes;
-  }
+      for (final c in plan.chunks) {
+        if (cancelRequested) break;
+        segments.addAll(await engine.transcribe(c.path, c.start));
+        chunksDone++;
+        doneAudioMs += c.endMs - c.startMs;
+        refresh();
+      }
 
-  Future<void> _pickAndExtract() async {
+      final elapsed = clock.elapsedMilliseconds / 1000;
+      final factor = audioSeconds > 0 ? elapsed / audioSeconds : 0;
+      end('${cancelRequested ? 'متوقف شد.' : 'تمام شد.'}\n'
+          '${segments.length} بخش زیرنویس '
+          '(${plan.skipped} تکه‌ی بی‌صدا رد شد)\n'
+          'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
+          '(${factor.toStringAsFixed(2)} برابر مدت صدا)');
+    } on EngineException catch (e) {
+      end(e.toString());
+    } catch (e) {
+      end('خطا: $e');
+    } finally {
+      await engine.release();
+    }
+  }
+}
+
+# ===== lib/pipeline_setup.dart =====
+import 'package:file_selector/file_selector.dart';
+
+import 'audio_extractor.dart';
+import 'models.dart';
+import 'pipeline.dart';
+
+extension PipelineSetup on Pipeline {
+  Future<void> pickVideo() async {
     const group = XTypeGroup(label: 'ویدیو', mimeTypes: ['video/*']);
     final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null) return;
 
-    setState(() {
-      _busy = true;
-      _wavPath = null;
-      _result = '';
-      _status = 'در حال استخراج صدا...';
-    });
-
+    segments.clear();
+    wavPath = null;
+    videoPath = file.path;
+    begin(Phase.extracting);
     try {
-      final dir = await getTemporaryDirectory();
-      final out = '${dir.path}/audio_test.wav';
-      final sw = Stopwatch()..start();
-
-      final session = await FFmpegKit.execute(
-        '-y -i "${file.path}" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$out"',
-      );
-      final code = await session.getReturnCode();
-      sw.stop();
-
-      if (ReturnCode.isSuccess(code)) {
-        final size = await File(out).length();
-        final seconds = (size - 44) / 32000;
-        _wavPath = out;
-        _audioSeconds = seconds;
-        _finish(
-          'استخراج صدا موفق بود.\n'
-          'زمان پردازش: ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} ثانیه\n'
-          'مدت صدا: ${seconds.toStringAsFixed(1)} ثانیه\n'
-          'اگر مدل آماده است، تبدیل به متن را بزنید؛ وگرنه اول مدل را دانلود کنید.',
-        );
-      } else {
-        final output = await session.getOutput();
-        _finish('خطا در FFmpeg (کد: $code)\n${output ?? ''}');
-      }
+      final audio = await extractAudio(file.path);
+      wavPath = audio.path;
+      audioSeconds = audio.seconds;
+      final secs = audio.seconds.toStringAsFixed(1);
+      end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
+          'حالا «ساخت زیرنویس» را بزنید.');
+    } on EngineException catch (e) {
+      end(e.toString());
     } catch (e) {
-      _finish('خطا: $e');
+      end('خطا: $e');
     }
   }
 
-  Future<void> _downloadModel() async {
-    final url = _urlController.text.trim();
-    if (url.isEmpty) {
-      _finish('آدرس مدل خالی است.');
-      return;
-    }
-
-    setState(() {
-      _busy = true;
-      _downloading = true;
-      _receivedBytes = 0;
-      _result = '';
-    });
-    _startTicker();
-
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20);
+  Future<void> downloadModel(String url) async {
+    receivedBytes = 0;
+    begin(Phase.downloading);
     try {
-      final dest = await _whisper.getPath(WhisperModel.small);
-      final tmp = File('$dest.part');
-      await tmp.parent.create(recursive: true);
-      if (await tmp.exists()) await tmp.delete();
-
-      final request = await client.getUrl(Uri.parse(url));
-      final response = await request.close();
-      if (response.statusCode != 200) {
-        _finish('خطای سرور: کد ${response.statusCode}');
+      if (await engine.isModelReady()) {
+        end('مدل از قبل آماده است.');
         return;
       }
+      await engine.downloadModel(url, (b) => receivedBytes = b);
+      final ok = await engine.isModelReady();
+      end(ok ? 'مدل دانلود شد و آماده است.' : 'فایل مدل معتبر به نظر نمی‌رسد.');
+    } on EngineException catch (e) {
+      end(e.toString());
+    } catch (e) {
+      end('خطا: $e');
+    }
+  }
+}
 
-      final sink = tmp.openWrite();
-      try {
-        await for (final chunk
-            in response.timeout(const Duration(seconds: 30))) {
-          sink.add(chunk);
-          _receivedBytes += chunk.length;
+# ===== lib/pipeline_text.dart =====
+import 'pipeline.dart';
+
+extension PipelineText on Pipeline {
+  String get shownStatus {
+    final secs = clock.elapsed.inSeconds;
+    switch (phase) {
+      case Phase.idle:
+        return status;
+      case Phase.extracting:
+        return 'در حال استخراج صدا...';
+      case Phase.downloading:
+        if (receivedBytes == 0) {
+          return 'در حال اتصال به سرور...\n$secs ثانیه گذشته\n'
+              '(اگر بعد از ۲۰ ثانیه پیام خطا نیامد، VPN را چک کنید)';
         }
-      } finally {
-        await sink.flush();
-        await sink.close();
-      }
-
-      if (_receivedBytes < _modelMinBytes) {
-        await tmp.delete();
-        _finish(
-          'فایل دریافت‌شده ناقص است (${(_receivedBytes / 1048576).toStringAsFixed(1)} مگابایت). دوباره امتحان کنید.',
-        );
-        return;
-      }
-
-      final destFile = File(dest);
-      if (await destFile.exists()) await destFile.delete();
-      await tmp.rename(dest);
-
-      _finish(
-        (await _modelReady())
-            ? 'مدل دانلود شد و آماده است.'
-            : 'دانلود تمام شد ولی فایل مدل معتبر به نظر نمی‌رسد.',
-      );
-    } on TimeoutException {
-      _finish('ارتباط با سرور قطع شد یا داده‌ای نرسید (مهلت تمام شد).');
-    } catch (e) {
-      _finish('خطا در دانلود مدل: $e');
-    } finally {
-      client.close(force: true);
+        final mb = (receivedBytes / 1048576).toStringAsFixed(0);
+        return 'در حال دانلود مدل...\n'
+            '$mb مگابایت از حدود ۴۶۶ مگابایت\n$secs ثانیه گذشته';
+      case Phase.analyzing:
+        return 'در حال تحلیل صدا و پیدا کردن سکوت‌ها...\n$secs ثانیه گذشته';
+      case Phase.transcribing:
+        final pct = totalAudioMs > 0 ? doneAudioMs * 100 / totalAudioMs : 0.0;
+        var eta = '؟';
+        if (doneAudioMs > 0) {
+          final left = clock.elapsedMilliseconds *
+              (totalAudioMs - doneAudioMs) /
+              doneAudioMs /
+              1000;
+          eta = left.round().toString();
+        }
+        return 'در حال ساخت زیرنویس (${engine.name})...\n'
+            'تکه $chunksDone از $chunksTotal (${pct.toStringAsFixed(0)}٪)\n'
+            'گذشته: $secs ثانیه | باقی‌مانده تقریبی: $eta ثانیه\n'
+            'بخش‌های زیرنویس تا اینجا: ${segments.length}'
+            '${cancelRequested ? '\nدر حال توقف پس از تکه‌ی جاری...' : ''}';
     }
   }
 
-  Future<void> _transcribe() async {
-    final wav = _wavPath;
-    if (wav == null) return;
-
-    if (!await _modelReady()) {
-      _finish('مدل هنوز آماده نیست. ابتدا مدل را دانلود کنید.');
-      return;
+  double? get barValue {
+    if (phase == Phase.downloading && receivedBytes > 0) {
+      return (receivedBytes / 487600000).clamp(0.0, 1.0).toDouble();
     }
-
-    setState(() {
-      _busy = true;
-      _transcribing = true;
-      _progress = 0;
-      _result = '';
-    });
-    _startTicker();
-
-    try {
-      final result = await _whisper.transcribe(
-        model: WhisperModel.small,
-        audioPath: wav,
-        lang: 'fa',
-        withSegments: true,
-        onProgress: (percent) {
-          if (!mounted) return;
-          setState(() => _progress = percent.toDouble());
-        },
-      );
-      final elapsed = _clock.elapsedMilliseconds / 1000;
-
-      final buffer = StringBuffer();
-      for (final s in result?.transcription.segments ?? []) {
-        buffer.writeln(
-          '${_fmt(s.fromTs)} --> ${_fmt(s.toTs)}\n${s.text.trim()}\n',
-        );
-      }
-      final factor = _audioSeconds > 0 ? elapsed / _audioSeconds : 0;
-      final text = buffer.isEmpty
-          ? (result?.transcription.text ?? '')
-          : buffer.toString();
-
-      _finish(
-        'تبدیل به متن تمام شد.\n'
-        'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه\n'
-        'نسبت به مدت صدا: ${factor.toStringAsFixed(2)} برابر',
-      );
-      if (mounted) setState(() => _result = text);
-    } catch (e) {
-      _finish('خطا: $e');
+    if (phase == Phase.transcribing && totalAudioMs > 0) {
+      return (doneAudioMs / totalAudioMs).clamp(0.0, 1.0).toDouble();
     }
-  }
-
-  String _fmt(Duration d) {
-    final m = d.inMinutes.toString().padLeft(2, '0');
-    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    final ms = (d.inMilliseconds % 1000).toString().padLeft(3, '0');
-    return '$m:$s.$ms';
-  }
-
-  String get _shownStatus {
-    final secs = _clock.elapsed.inSeconds;
-    if (_downloading) {
-      if (_receivedBytes == 0) {
-        return 'در حال اتصال به سرور...\n$secs ثانیه گذشته\n'
-            '(اگر بعد از ۲۰ ثانیه پیام خطا نیامد، منتظر بمانید یا VPN را چک کنید)';
-      }
-      final mb = (_receivedBytes / 1048576).toStringAsFixed(0);
-      return 'در حال دانلود مدل...\n'
-          '$mb مگابایت از حدود ۴۶۶ مگابایت\n'
-          '$secs ثانیه گذشته';
-    }
-    if (_transcribing) {
-      return 'در حال تبدیل صدا به متن...\n$secs ثانیه گذشته';
-    }
-    return _status;
-  }
-
-  double? get _barValue {
-    if (_downloading && _receivedBytes > 0) {
-      return (_receivedBytes / _modelApproxBytes).clamp(0.0, 1.0).toDouble();
-    }
-    if (_transcribing && _progress > 0) return _progress / 100;
     return null;
+  }
+}
+
+# ===== lib/player_page.dart =====
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
+
+import 'edit_dialog.dart';
+import 'models.dart';
+import 'pipeline.dart';
+import 'segment_list.dart';
+import 'video_with_subtitles.dart';
+
+class PlayerPage extends StatefulWidget {
+  const PlayerPage({super.key, required this.pipeline});
+
+  final Pipeline pipeline;
+
+  @override
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  late final VideoPlayerController _vc;
+  Timer? _timer;
+  bool _ready = false;
+  bool _playing = false;
+  int _current = -1;
+  String? _error;
+
+  List<SubtitleSegment> get _segs => widget.pipeline.segments;
+
+  @override
+  void initState() {
+    super.initState();
+    _vc = VideoPlayerController.file(File(widget.pipeline.videoPath!));
+    _vc.initialize().then((_) {
+      if (!mounted) return;
+      setState(() => _ready = true);
+      _timer = Timer.periodic(const Duration(milliseconds: 120), (_) => _poll());
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = 'خطا در پخش ویدیو: $e');
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _vc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    final pos = await _vc.position;
+    if (pos == null || !mounted) return;
+    final idx = _segs.indexWhere((s) => pos >= s.start && pos < s.end);
+    final playing = _vc.value.isPlaying;
+    if (idx != _current || playing != _playing) {
+      setState(() {
+        _current = idx;
+        _playing = playing;
+      });
+    }
+  }
+
+  Future<void> _edit(SubtitleSegment s) async {
+    await _vc.pause();
+    if (!mounted) return;
+    final r = await showEditDialog(context, s);
+    if (r == 'delete') _segs.remove(s);
+    _segs.sort((a, b) => a.start.compareTo(b.start));
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
+    final cur = (_current >= 0 && _current < _segs.length) ? _segs[_current] : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('videoSub - آزمایش')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilledButton.icon(
-              onPressed: _busy ? null : _pickAndExtract,
-              icon: const Icon(Icons.video_file),
-              label: const Text('۱. انتخاب ویدیو'),
+      appBar: AppBar(title: const Text('زیرنویس روی ویدیو')),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : !_ready
+              ? const Center(child: CircularProgressIndicator())
+              : Column(
+                  children: [
+                    VideoWithSubtitles(
+                      controller: _vc,
+                      text: cur?.text,
+                      onTapSubtitle: () {
+                        if (cur != null) _edit(cur);
+                      },
+                    ),
+                    IconButton(
+                      iconSize: 40,
+                      onPressed: () => _playing ? _vc.pause() : _vc.play(),
+                      icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: SegmentList(
+                        segments: _segs,
+                        current: _current,
+                        onSeek: (s) => _vc.seekTo(s.start),
+                        onEdit: _edit,
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
+}
+
+# ===== lib/segment_list.dart =====
+import 'package:flutter/material.dart';
+
+import 'models.dart';
+
+String shortTime(Duration d) {
+  final m = d.inMinutes.toString().padLeft(2, '0');
+  final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+  final t = ((d.inMilliseconds % 1000) ~/ 100).toString();
+  return '$m:$s.$t';
+}
+
+class SegmentList extends StatelessWidget {
+  const SegmentList({
+    super.key,
+    required this.segments,
+    required this.current,
+    required this.onSeek,
+    required this.onEdit,
+  });
+
+  final List<SubtitleSegment> segments;
+  final int current;
+  final ValueChanged<SubtitleSegment> onSeek;
+  final ValueChanged<SubtitleSegment> onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      itemCount: segments.length,
+      itemBuilder: (context, i) {
+        final s = segments[i];
+        return ListTile(
+          dense: true,
+          selected: i == current,
+          title: Text(s.text),
+          subtitle: Text('${shortTime(s.start)} - ${shortTime(s.end)}'),
+          onTap: () => onSeek(s),
+          trailing: IconButton(
+            icon: const Icon(Icons.edit),
+            onPressed: () => onEdit(s),
+          ),
+        );
+      },
+    );
+  }
+}
+
+# ===== lib/subtitle_overlay.dart =====
+import 'package:flutter/material.dart';
+
+class SubtitleOverlay extends StatelessWidget {
+  const SubtitleOverlay({super.key, required this.text, required this.onTap});
+
+  final String? text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = text;
+    if (t == null || t.isEmpty) return const SizedBox.shrink();
+    return Positioned(
+      left: 12,
+      right: 12,
+      bottom: 12,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(6),
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _urlController,
-              enabled: !_busy,
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(fontSize: 12),
-              decoration: const InputDecoration(
-                labelText: 'آدرس فایل مدل',
-                border: OutlineInputBorder(),
-                isDense: true,
+            child: Text(
+              t,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                height: 1.4,
               ),
             ),
-            const SizedBox(height: 8),
-            FilledButton.tonalIcon(
-              onPressed: _busy ? null : _downloadModel,
-              icon: const Icon(Icons.download),
-              label: const Text('۲. دانلود مدل (حدود ۴۶۶ مگابایت)'),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.tonalIcon(
-              onPressed: (_busy || _wavPath == null) ? null : _transcribe,
-              icon: const Icon(Icons.subtitles),
-              label: const Text('۳. تبدیل به متن (Whisper)'),
-            ),
-            const SizedBox(height: 16),
-            if (_busy) LinearProgressIndicator(value: _barValue),
-            const SizedBox(height: 16),
-            SelectableText(_shownStatus),
-            const SizedBox(height: 16),
-            SelectableText(_result),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+# ===== lib/time_stepper.dart =====
+import 'package:flutter/material.dart';
+
+class TimeStepper extends StatelessWidget {
+  const TimeStepper({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final Duration value;
+  final ValueChanged<Duration> onChanged;
+
+  void _shift(int ms) {
+    final next = value + Duration(milliseconds: ms);
+    onChanged(next.isNegative ? Duration.zero : next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secs = (value.inMilliseconds / 1000).toStringAsFixed(1);
+    return Row(
+      children: [
+        SizedBox(width: 56, child: Text(label)),
+        IconButton(
+          onPressed: () => _shift(-100),
+          icon: const Icon(Icons.remove_circle_outline),
+        ),
+        Text('$secs ث'),
+        IconButton(
+          onPressed: () => _shift(100),
+          icon: const Icon(Icons.add_circle_outline),
+        ),
+      ],
+    );
+  }
+}
+
+# ===== lib/video_with_subtitles.dart =====
+import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
+
+import 'subtitle_overlay.dart';
+
+class VideoWithSubtitles extends StatelessWidget {
+  const VideoWithSubtitles({
+    super.key,
+    required this.controller,
+    required this.text,
+    required this.onTapSubtitle,
+  });
+
+  final VideoPlayerController controller;
+  final String? text;
+  final VoidCallback onTapSubtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.of(context).size.height * 0.45;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: AspectRatio(
+          aspectRatio: controller.value.aspectRatio,
+          child: Stack(
+            children: [
+              VideoPlayer(controller),
+              SubtitleOverlay(text: text, onTap: onTapSubtitle),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+# ===== lib/wav_utils.dart =====
+import 'dart:typed_data';
+
+/// Returns (offset, length) of the PCM data inside a WAV file.
+(int, int) findWavData(Uint8List b) {
+  var pos = 12;
+  while (pos + 8 <= b.length) {
+    final id = String.fromCharCodes(b.sublist(pos, pos + 4));
+    final size =
+        ByteData.sublistView(b, pos + 4, pos + 8).getUint32(0, Endian.little);
+    if (id == 'data') {
+      final start = pos + 8;
+      final available = b.length - start;
+      final len = (size == 0 || size > available) ? available : size;
+      return (start, len - (len % 2));
+    }
+    pos += 8 + size + (size & 1);
+  }
+  throw const FormatException('بخش data در فایل WAV پیدا نشد');
+}
+
+/// Wraps 16 kHz mono PCM16 bytes into a WAV file.
+Uint8List buildWavFile(Uint8List pcm) {
+  final out = Uint8List(44 + pcm.length);
+  final h = ByteData.sublistView(out, 0, 44);
+  void tag(int offset, String text) {
+    for (var i = 0; i < 4; i++) {
+      h.setUint8(offset + i, text.codeUnitAt(i));
+    }
+  }
+
+  tag(0, 'RIFF');
+  h.setUint32(4, 36 + pcm.length, Endian.little);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  h.setUint32(16, 16, Endian.little);
+  h.setUint16(20, 1, Endian.little);
+  h.setUint16(22, 1, Endian.little);
+  h.setUint32(24, 16000, Endian.little);
+  h.setUint32(28, 32000, Endian.little);
+  h.setUint16(32, 2, Endian.little);
+  h.setUint16(34, 16, Endian.little);
+  tag(36, 'data');
+  h.setUint32(40, pcm.length, Endian.little);
+  out.setRange(44, out.length, pcm);
+  return out;
+}
+
+# ===== lib/whisper_engine.dart =====
+import 'dart:io';
+
+import 'package:whisper_wrapper/whisper_wrapper.dart';
+
+import 'model_downloader.dart';
+import 'models.dart';
+
+class WhisperEngine implements SpeechEngine {
+  WhisperEngine({this.lang = 'fa'});
+
+  static const int modelMinBytes = 450000000;
+  static const String defaultModelUrl =
+      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin';
+
+  final String lang;
+  final WhisperController _controller = WhisperController();
+
+  @override
+  String get name => 'Whisper small (آفلاین)';
+
+  Future<String> modelPath() => _controller.getPath(WhisperModel.small);
+
+  Future<bool> isModelReady() async {
+    final f = File(await modelPath());
+    return await f.exists() && await f.length() >= modelMinBytes;
+  }
+
+  Future<void> downloadModel(String url, void Function(int) onBytes) async {
+    await downloadFile(
+      url: url,
+      destPath: await modelPath(),
+      minBytes: modelMinBytes,
+      onBytes: onBytes,
+    );
+  }
+
+  @override
+  Future<void> prepare() async {
+    if (!await isModelReady()) {
+      throw const EngineException('مدل هنوز آماده نیست. ابتدا دانلود کنید.');
+    }
+  }
+
+  @override
+  Future<List<SubtitleSegment>> transcribe(String wav, Duration offset) async {
+    final result = await _controller.transcribe(
+      model: WhisperModel.small,
+      audioPath: wav,
+      lang: lang,
+      withSegments: true,
+      keepModelLoaded: true,
+    );
+    final out = <SubtitleSegment>[];
+    for (final s in result?.transcription.segments ?? []) {
+      final text = s.text.trim();
+      if (text.isEmpty) continue;
+      out.add(SubtitleSegment(s.fromTs + offset, s.toTs + offset, text));
+    }
+    return out;
+  }
+
+  @override
+  Future<void> release() => _controller.releaseModel();
 }

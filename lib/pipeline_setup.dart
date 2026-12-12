@@ -1,0 +1,48 @@
+import 'package:file_selector/file_selector.dart';
+
+import 'audio_extractor.dart';
+import 'models.dart';
+import 'pipeline.dart';
+
+extension PipelineSetup on Pipeline {
+  Future<void> pickVideo() async {
+    const group = XTypeGroup(label: 'ویدیو', mimeTypes: ['video/*']);
+    final file = await openFile(acceptedTypeGroups: [group]);
+    if (file == null) return;
+
+    segments.clear();
+    wavPath = null;
+    videoPath = file.path;
+    begin(Phase.extracting);
+    try {
+      final audio = await extractAudio(file.path);
+      wavPath = audio.path;
+      audioSeconds = audio.seconds;
+      final secs = audio.seconds.toStringAsFixed(1);
+      end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
+          'حالا «ساخت زیرنویس» را بزنید.');
+    } on EngineException catch (e) {
+      end(e.toString());
+    } catch (e) {
+      end('خطا: $e');
+    }
+  }
+
+  Future<void> downloadModel(String url) async {
+    receivedBytes = 0;
+    begin(Phase.downloading);
+    try {
+      if (await engine.isModelReady()) {
+        end('مدل از قبل آماده است.');
+        return;
+      }
+      await engine.downloadModel(url, (b) => receivedBytes = b);
+      final ok = await engine.isModelReady();
+      end(ok ? 'مدل دانلود شد و آماده است.' : 'فایل مدل معتبر به نظر نمی‌رسد.');
+    } on EngineException catch (e) {
+      end(e.toString());
+    } catch (e) {
+      end('خطا: $e');
+    }
+  }
+}

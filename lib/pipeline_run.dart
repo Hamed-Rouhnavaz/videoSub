@@ -1,0 +1,60 @@
+import 'package:path_provider/path_provider.dart';
+
+import 'audio_chunker.dart';
+import 'models.dart';
+import 'pipeline.dart';
+
+extension PipelineRun on Pipeline {
+  void cancel() {
+    cancelRequested = true;
+    refresh();
+  }
+
+  Future<void> makeSubtitles() async {
+    final wav = wavPath;
+    if (wav == null) return;
+    cancelRequested = false;
+    segments.clear();
+    chunksDone = 0;
+    chunksTotal = 0;
+    doneAudioMs = 0;
+    totalAudioMs = 0;
+    begin(Phase.analyzing);
+
+    try {
+      await engine.prepare();
+      final tmp = await getTemporaryDirectory();
+      final plan = await splitAudio(wav, '${tmp.path}/chunks');
+      if (plan.chunks.isEmpty) {
+        end('گفتاری در صدا پیدا نشد.');
+        return;
+      }
+      chunksTotal = plan.chunks.length;
+      totalAudioMs = plan.chunks.fold(0, (a, c) => a + c.endMs - c.startMs);
+      phase = Phase.transcribing;
+      refresh();
+
+      for (final c in plan.chunks) {
+        if (cancelRequested) break;
+        segments.addAll(await engine.transcribe(c.path, c.start));
+        chunksDone++;
+        doneAudioMs += c.endMs - c.startMs;
+        refresh();
+      }
+
+      final elapsed = clock.elapsedMilliseconds / 1000;
+      final factor = audioSeconds > 0 ? elapsed / audioSeconds : 0;
+      end('${cancelRequested ? 'متوقف شد.' : 'تمام شد.'}\n'
+          '${segments.length} بخش زیرنویس '
+          '(${plan.skipped} تکه‌ی بی‌صدا رد شد)\n'
+          'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
+          '(${factor.toStringAsFixed(2)} برابر مدت صدا)');
+    } on EngineException catch (e) {
+      end(e.toString());
+    } catch (e) {
+      end('خطا: $e');
+    } finally {
+      await engine.release();
+    }
+  }
+}

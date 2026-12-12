@@ -1,0 +1,56 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+import 'whisper_engine.dart';
+
+enum Phase { idle, extracting, downloading, analyzing, transcribing }
+
+class Pipeline extends ChangeNotifier {
+  final WhisperEngine engine = WhisperEngine();
+  final List<SubtitleSegment> segments = [];
+  final Stopwatch clock = Stopwatch();
+  Timer? _ticker;
+
+  Phase phase = Phase.idle;
+  bool cancelRequested = false;
+  String? videoPath;
+  String? wavPath;
+  double audioSeconds = 0;
+  int receivedBytes = 0;
+  int chunksDone = 0;
+  int chunksTotal = 0;
+  int doneAudioMs = 0;
+  int totalAudioMs = 0;
+  String status = 'یک ویدیو انتخاب کنید.';
+
+  bool get busy => phase != Phase.idle;
+
+  void refresh() => notifyListeners();
+
+  void begin(Phase p) {
+    phase = p;
+    clock
+      ..reset()
+      ..start();
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => refresh());
+    refresh();
+  }
+
+  void end(String text) {
+    _ticker?.cancel();
+    _ticker = null;
+    clock.stop();
+    phase = Phase.idle;
+    status = text;
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+}

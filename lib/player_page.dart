@@ -1,0 +1,110 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
+
+import 'edit_dialog.dart';
+import 'models.dart';
+import 'pipeline.dart';
+import 'segment_list.dart';
+import 'video_with_subtitles.dart';
+
+class PlayerPage extends StatefulWidget {
+  const PlayerPage({super.key, required this.pipeline});
+
+  final Pipeline pipeline;
+
+  @override
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  late final VideoPlayerController _vc;
+  Timer? _timer;
+  bool _ready = false;
+  bool _playing = false;
+  int _current = -1;
+  String? _error;
+
+  List<SubtitleSegment> get _segs => widget.pipeline.segments;
+
+  @override
+  void initState() {
+    super.initState();
+    _vc = VideoPlayerController.file(File(widget.pipeline.videoPath!));
+    _vc.initialize().then((_) {
+      if (!mounted) return;
+      setState(() => _ready = true);
+      _timer = Timer.periodic(const Duration(milliseconds: 120), (_) => _poll());
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = 'خطا در پخش ویدیو: $e');
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _vc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    final pos = await _vc.position;
+    if (pos == null || !mounted) return;
+    final idx = _segs.indexWhere((s) => pos >= s.start && pos < s.end);
+    final playing = _vc.value.isPlaying;
+    if (idx != _current || playing != _playing) {
+      setState(() {
+        _current = idx;
+        _playing = playing;
+      });
+    }
+  }
+
+  Future<void> _edit(SubtitleSegment s) async {
+    await _vc.pause();
+    if (!mounted) return;
+    final r = await showEditDialog(context, s);
+    if (r == 'delete') _segs.remove(s);
+    _segs.sort((a, b) => a.start.compareTo(b.start));
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cur = (_current >= 0 && _current < _segs.length) ? _segs[_current] : null;
+    return Scaffold(
+      appBar: AppBar(title: const Text('زیرنویس روی ویدیو')),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : !_ready
+              ? const Center(child: CircularProgressIndicator())
+              : Column(
+                  children: [
+                    VideoWithSubtitles(
+                      controller: _vc,
+                      text: cur?.text,
+                      onTapSubtitle: () {
+                        if (cur != null) _edit(cur);
+                      },
+                    ),
+                    IconButton(
+                      iconSize: 40,
+                      onPressed: () => _playing ? _vc.pause() : _vc.play(),
+                      icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: SegmentList(
+                        segments: _segs,
+                        current: _current,
+                        onSeek: (s) => _vc.seekTo(s.start),
+                        onEdit: _edit,
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
+}
