@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'models.dart';
+import 'subtitle_style.dart';
 import 'whisper_engine.dart';
 
 enum Phase { idle, extracting, downloading, analyzing, transcribing }
@@ -11,6 +12,7 @@ class Pipeline extends ChangeNotifier {
   final WhisperEngine engine = WhisperEngine();
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
+  final SubtitleStyle style = SubtitleStyle();
   Timer? _ticker;
 
   Phase phase = Phase.idle;

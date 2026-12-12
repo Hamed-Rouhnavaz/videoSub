@@ -8,6 +8,7 @@ import 'edit_dialog.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
+import 'style_sheet.dart';
 import 'video_with_subtitles.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -62,6 +63,15 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _openStyle() async {
+    await _vc.pause();
+    if (_current < 0 && _segs.isNotEmpty) {
+      await _vc.seekTo(_segs.first.start + const Duration(milliseconds: 200));
+    }
+    if (!mounted) return;
+    await showStyleSheet(context, widget.pipeline.style);
+  }
+
   Future<void> _edit(SubtitleSegment s) async {
     await _vc.pause();
     if (!mounted) return;
@@ -75,7 +85,15 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget build(BuildContext context) {
     final cur = (_current >= 0 && _current < _segs.length) ? _segs[_current] : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('زیرنویس روی ویدیو')),
+      appBar: AppBar(
+        title: const Text('زیرنویس روی ویدیو'),
+        actions: [
+          IconButton(
+            onPressed: _openStyle,
+            icon: const Icon(Icons.palette),
+          ),
+        ],
+      ),
       body: _error != null
           ? Center(child: Text(_error!))
           : !_ready
@@ -84,6 +102,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   children: [
                     VideoWithSubtitles(
                       controller: _vc,
+                      style: widget.pipeline.style,
                       text: cur?.text,
                       onTapSubtitle: () {
                         if (cur != null) _edit(cur);

@@ -1,0 +1,100 @@
+import 'package:flutter/material.dart';
+
+import 'color_swatches.dart';
+import 'font_catalog.dart';
+import 'style_controls.dart';
+import 'subtitle_style.dart';
+
+Future<void> showStyleSheet(BuildContext context, SubtitleStyle style) {
+  final maxHeight = MediaQuery.of(context).size.height * 0.45;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    barrierColor: Colors.transparent,
+    constraints: BoxConstraints(maxHeight: maxHeight),
+    builder: (_) => ListenableBuilder(
+      listenable: style,
+      builder: (context, _) => _StyleSheet(style: style),
+    ),
+  );
+}
+
+class _StyleSheet extends StatelessWidget {
+  const _StyleSheet({required this.style});
+
+  final SubtitleStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('فونت'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final f in kFonts)
+                  ChoiceChip(
+                    label: Text(f.label, style: TextStyle(fontFamily: f.family)),
+                    selected: style.fontFamily == f.family,
+                    onSelected: (_) =>
+                        style.update(() => style.fontFamily = f.family),
+                  ),
+              ],
+            ),
+            LabeledSlider(
+              label: 'اندازه',
+              value: style.sizeFactor,
+              min: 0.025,
+              max: 0.09,
+              onChanged: (v) => style.update(() => style.sizeFactor = v),
+            ),
+            LabeledSlider(
+              label: 'ارتفاع',
+              value: style.bottomFraction,
+              min: 0.02,
+              max: 0.8,
+              onChanged: (v) => style.update(() => style.bottomFraction = v),
+            ),
+            SwitchListTile(
+              dense: true,
+              title: const Text('ضخیم'),
+              value: style.bold,
+              onChanged: (v) => style.update(() => style.bold = v),
+            ),
+            SwitchListTile(
+              dense: true,
+              title: const Text('دورخط مشکی'),
+              value: style.outline,
+              onChanged: (v) => style.update(() => style.outline = v),
+            ),
+            const Text('رنگ متن'),
+            const SizedBox(height: 8),
+            ColorSwatches(
+              selected: style.textColor,
+              onPick: (c) => style.update(() => style.textColor = c),
+            ),
+            const SizedBox(height: 12),
+            const Text('رنگ پس‌زمینه'),
+            const SizedBox(height: 8),
+            ColorSwatches(
+              selected: style.bgColor,
+              onPick: (c) => style.update(() => style.bgColor = c),
+            ),
+            LabeledSlider(
+              label: 'شفافیت',
+              value: style.bgOpacity,
+              min: 0,
+              max: 1,
+              onChanged: (v) => style.update(() => style.bgOpacity = v),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
