@@ -2,7 +2,6 @@ import 'pipeline.dart';
 
 extension PipelineText on Pipeline {
   String get shownStatus {
-    final secs = clock.elapsed.inSeconds;
     switch (phase) {
       case Phase.idle:
         return status;
@@ -10,27 +9,16 @@ extension PipelineText on Pipeline {
         return 'در حال استخراج صدا...';
       case Phase.downloading:
         if (receivedBytes == 0) {
-          return 'در حال اتصال به سرور...\n$secs ثانیه گذشته\n'
-              '(اگر بعد از ۲۰ ثانیه پیام خطا نیامد، VPN را چک کنید)';
+          return 'در حال اتصال به سرور مدل...\n'
+              '(اگر پیام خطا نیامد، VPN را چک کنید)';
         }
         final mb = (receivedBytes / 1048576).toStringAsFixed(0);
-        return 'در حال دانلود مدل...\n'
-            '$mb مگابایت از حدود ۴۶۶ مگابایت\n$secs ثانیه گذشته';
+        return 'در حال دانلود مدل: $mb مگابایت از حدود ۴۶۶ مگابایت';
       case Phase.analyzing:
-        return 'در حال تحلیل صدا و پیدا کردن سکوت‌ها...\n$secs ثانیه گذشته';
+        return 'در حال تحلیل صدا و پیدا کردن سکوت‌ها...';
       case Phase.transcribing:
-        final pct = totalAudioMs > 0 ? doneAudioMs * 100 / totalAudioMs : 0.0;
-        var eta = '؟';
-        if (doneAudioMs > 0) {
-          final left = clock.elapsedMilliseconds *
-              (totalAudioMs - doneAudioMs) /
-              doneAudioMs /
-              1000;
-          eta = left.round().toString();
-        }
-        return 'در حال ساخت زیرنویس (${engine.name})...\n'
-            'تکه $chunksDone از $chunksTotal (${pct.toStringAsFixed(0)}٪)\n'
-            'گذشته: $secs ثانیه | باقی‌مانده تقریبی: $eta ثانیه\n'
+        return 'در حال ساخت زیرنویس (${engine.name})\n'
+            'تکه $chunksDone از $chunksTotal | '
             'بخش‌های زیرنویس تا اینجا: ${segments.length}'
             '${cancelRequested ? '\nدر حال توقف پس از تکه‌ی جاری...' : ''}';
     }

@@ -15,10 +15,10 @@ int? _pickCut(List<(int, int)> runs, int start, int minOff, int maxOff) {
 }
 
 /// Cuts [0, frames) into pieces of at most 25 seconds, preferably in silences.
-List<(int, int)> planBounds(int frames, List<(int, int)> runs) {
-  const maxFrames = 25 * framesPerSecond;
-  const preferMin = 10 * framesPerSecond;
-  const hardMin = 4 * framesPerSecond;
+List<(int, int)> planBounds(int frames, List<(int, int)> runs, int maxSeconds) {
+  final maxFrames = maxSeconds * framesPerSecond;
+  final preferMin = (maxFrames * 0.4).round();
+  final hardMin = (maxFrames * 0.16).round();
   final bounds = <(int, int)>[];
   var start = 0;
   while (start < frames) {

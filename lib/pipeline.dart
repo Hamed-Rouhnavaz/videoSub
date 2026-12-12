@@ -5,12 +5,16 @@ import 'package:flutter/foundation.dart';
 import 'models.dart';
 import 'sticker_store.dart';
 import 'subtitle_style.dart';
+import 'groq_engine.dart';
 import 'whisper_engine.dart';
 
 enum Phase { idle, extracting, downloading, analyzing, transcribing }
 
 class Pipeline extends ChangeNotifier {
-  final WhisperEngine engine = WhisperEngine();
+  final WhisperEngine whisper = WhisperEngine();
+  final GroqEngine groq = GroqEngine();
+  bool useOnline = true;
+  SpeechEngine get engine => useOnline ? groq : whisper;
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
   final SubtitleStyle style = SubtitleStyle();

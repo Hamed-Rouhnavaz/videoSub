@@ -40,6 +40,8 @@ dependencies:
   path_provider: ^2.1.6
   whisper_wrapper: 3.0.3
   video_player: ^2.14.1
+  http: ^1.7.0
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:
@@ -300,6 +302,23 @@ flutter {
     </queries>
 </manifest>
 
+# ===== lib/api_key_store.dart =====
+import 'package:shared_preferences/shared_preferences.dart';
+
+class ApiKeyStore {
+  static const String _name = 'groq_api_key';
+
+  static Future<String> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_name) ?? '';
+  }
+
+  static Future<void> save(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_name, key.trim());
+  }
+}
+
 # ===== lib/audio_chunker.dart =====
 import 'dart:io';
 import 'dart:isolate';
@@ -328,11 +347,11 @@ class ChunkPlan {
 }
 
 /// Splits a 16 kHz mono WAV at silences into chunks of at most 25 seconds.
-Future<ChunkPlan> splitAudio(String wavPath, String outDir) {
-  return Isolate.run(() => _splitSync(wavPath, outDir));
+Future<ChunkPlan> splitAudio(String wavPath, String outDir, int maxSeconds) {
+  return Isolate.run(() => _splitSync(wavPath, outDir, maxSeconds));
 }
 
-ChunkPlan _splitSync(String wavPath, String outDir) {
+ChunkPlan _splitSync(String wavPath, String outDir, int maxSeconds) {
   final bytes = File(wavPath).readAsBytesSync();
   final (offset, length) = findWavData(bytes);
   final frames = (length ~/ 2) ~/ frameSamples;
@@ -344,7 +363,7 @@ ChunkPlan _splitSync(String wavPath, String outDir) {
     offset + frames * frameSamples * 2,
   );
   final silent = silenceMask(frameRms(view, frames));
-  final bounds = planBounds(frames, silenceRuns(silent, 15));
+  final bounds = planBounds(frames, silenceRuns(silent, 15), maxSeconds);
 
   final dir = Directory(outDir);
   if (dir.existsSync()) dir.deleteSync(recursive: true);
@@ -424,10 +443,10 @@ int? _pickCut(List<(int, int)> runs, int start, int minOff, int maxOff) {
 }
 
 /// Cuts [0, frames) into pieces of at most 25 seconds, preferably in silences.
-List<(int, int)> planBounds(int frames, List<(int, int)> runs) {
-  const maxFrames = 25 * framesPerSecond;
-  const preferMin = 10 * framesPerSecond;
-  const hardMin = 4 * framesPerSecond;
+List<(int, int)> planBounds(int frames, List<(int, int)> runs, int maxSeconds) {
+  final maxFrames = maxSeconds * framesPerSecond;
+  final preferMin = (maxFrames * 0.4).round();
+  final hardMin = (maxFrames * 0.16).round();
   final bounds = <(int, int)>[];
   var start = 0;
   while (start < frames) {
@@ -619,6 +638,118 @@ Future<String?> pickEmoji(BuildContext context) {
   );
 }
 
+# ===== lib/engine_panel.dart =====
+import 'package:flutter/material.dart';
+
+import 'api_key_store.dart';
+import 'pipeline.dart';
+import 'pipeline_setup.dart';
+
+class EnginePanel extends StatefulWidget {
+  const EnginePanel({super.key, required this.p, required this.url});
+
+  final Pipeline p;
+  final TextEditingController url;
+
+  @override
+  State<EnginePanel> createState() => _EnginePanelState();
+}
+
+class _EnginePanelState extends State<EnginePanel> {
+  final TextEditingController _key = TextEditingController();
+  String _note = '';
+
+  @override
+  void initState() {
+    super.initState();
+    ApiKeyStore.load().then((k) {
+      widget.p.groq.apiKey = k;
+      if (mounted) setState(() => _key.text = k);
+    });
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveKey() async {
+    await ApiKeyStore.save(_key.text);
+    widget.p.groq.apiKey = _key.text.trim();
+    if (mounted) setState(() => _note = 'کلید ذخیره شد.');
+  }
+
+  List<Widget> _online() {
+    return [
+      TextField(
+        controller: _key,
+        obscureText: true,
+        textDirection: TextDirection.ltr,
+        decoration: const InputDecoration(
+          labelText: 'کلید API گروک (gsk_...)',
+          helperText: 'رایگان از console.groq.com؛ ممکن است VPN لازم باشد',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+      const SizedBox(height: 8),
+      FilledButton.tonal(
+        onPressed: _saveKey,
+        child: const Text('ذخیره‌ی کلید'),
+      ),
+      if (_note.isNotEmpty) Text(_note),
+    ];
+  }
+
+  List<Widget> _offline(Pipeline p) {
+    return [
+      TextField(
+        controller: widget.url,
+        enabled: !p.busy,
+        textDirection: TextDirection.ltr,
+        style: const TextStyle(fontSize: 12),
+        decoration: const InputDecoration(
+          labelText: 'آدرس فایل مدل',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+      const SizedBox(height: 8),
+      FilledButton.tonalIcon(
+        onPressed: p.busy ? null : () => p.downloadModel(widget.url.text.trim()),
+        icon: const Icon(Icons.download),
+        label: const Text('دانلود مدل (فقط یک بار)'),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: true, label: Text('آنلاین (Groq)')),
+            ButtonSegment(value: false, label: Text('آفلاین (Whisper)')),
+          ],
+          selected: {p.useOnline},
+          onSelectionChanged: p.busy
+              ? null
+              : (s) {
+                  p.useOnline = s.first;
+                  p.refresh();
+                },
+        ),
+        const SizedBox(height: 8),
+        ...(p.useOnline ? _online() : _offline(p)),
+      ],
+    );
+  }
+}
+
 # ===== lib/font_catalog.dart =====
 class FontChoice {
   const FontChoice(this.family, this.label);
@@ -682,13 +813,125 @@ List<(int, int)> silenceRuns(List<bool> silent, int minFrames) {
   return runs;
 }
 
+# ===== lib/groq_engine.dart =====
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+import 'segment_splitter.dart';
+
+class GroqEngine implements SpeechEngine {
+  GroqEngine({this.lang = 'fa'});
+
+  static const String _url =
+      'https://api.groq.com/openai/v1/audio/transcriptions';
+  static const String _model = 'whisper-large-v3';
+
+  final String lang;
+  String apiKey = '';
+
+  @override
+  String get name => 'Groq Whisper large-v3 (آنلاین)';
+
+  @override
+  int get maxChunkSeconds => 120;
+
+  @override
+  Future<void> prepare() async {
+    if (apiKey.trim().isEmpty) {
+      throw const EngineException('کلید Groq را وارد و ذخیره کنید.');
+    }
+  }
+
+  @override
+  Future<List<SubtitleSegment>> transcribe(String wav, Duration offset) async {
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      final res = await _send(wav);
+      if (res.statusCode == 200) return _parse(res.bodyBytes, offset);
+      if (res.statusCode == 429 && attempt < 3) {
+        final wait = int.tryParse(res.headers['retry-after'] ?? '') ?? 15;
+        await Future<void>.delayed(Duration(seconds: wait.clamp(1, 60)));
+        continue;
+      }
+      throw EngineException(_explain(res));
+    }
+    throw const EngineException('سقف استفاده‌ی رایگان Groq پر شده است.');
+  }
+
+  Future<http.Response> _send(String wav) async {
+    final req = http.MultipartRequest('POST', Uri.parse(_url))
+      ..headers['Authorization'] = 'Bearer ${apiKey.trim()}'
+      ..fields['model'] = _model
+      ..fields['language'] = lang
+      ..fields['response_format'] = 'verbose_json'
+      ..fields['timestamp_granularities[]'] = 'segment'
+      ..fields['temperature'] = '0'
+      ..files.add(await http.MultipartFile.fromPath('file', wav));
+    try {
+      final streamed = await req.send().timeout(const Duration(seconds: 120));
+      return await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const EngineException(
+        'پاسخی از Groq نرسید (مهلت تمام شد). اینترنت یا VPN را چک کنید.',
+      );
+    } catch (e) {
+      throw EngineException('اتصال به Groq ممکن نشد: $e');
+    }
+  }
+
+  List<SubtitleSegment> _parse(List<int> bytes, Duration offset) {
+    final data = json.decode(utf8.decode(bytes)) as Map<String, dynamic>;
+    final out = <SubtitleSegment>[];
+    for (final s in (data['segments'] as List<dynamic>? ?? [])) {
+      final m = s as Map<String, dynamic>;
+      final text = (m['text'] as String? ?? '').trim();
+      final noSpeech = (m['no_speech_prob'] as num?)?.toDouble() ?? 0;
+      if (text.isEmpty || noSpeech > 0.6) continue;
+      final seg = SubtitleSegment(
+        offset + _secs(m['start']),
+        offset + _secs(m['end']),
+        text,
+      );
+      out.addAll(splitLong(seg));
+    }
+    return out;
+  }
+
+  Duration _secs(Object? v) =>
+      Duration(milliseconds: (((v as num?) ?? 0) * 1000).round());
+
+  String _explain(http.Response res) {
+    switch (res.statusCode) {
+      case 401:
+        return 'کلید Groq اشتباه یا منقضی است.';
+      case 403:
+        return 'دسترسی به Groq رد شد (احتمالاً نیاز به VPN یا محدودیت منطقه).';
+      case 413:
+        return 'فایل صوتی برای Groq بیش از حد بزرگ است.';
+      case 429:
+        return 'سقف استفاده‌ی رایگان Groq پر شده است. کمی بعد دوباره امتحان کنید.';
+      default:
+        final body = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final cut = body.length > 300 ? body.substring(0, 300) : body;
+        return 'خطای Groq (${res.statusCode}): $cut';
+    }
+  }
+
+  @override
+  Future<void> release() async {}
+}
+
 # ===== lib/home_body.dart =====
 import 'package:flutter/material.dart';
 
+import 'engine_panel.dart';
 import 'pipeline.dart';
 import 'pipeline_run.dart';
 import 'pipeline_setup.dart';
 import 'pipeline_text.dart';
+import 'progress_panel.dart';
 
 class HomeBody extends StatelessWidget {
   const HomeBody({
@@ -716,25 +959,9 @@ class HomeBody extends StatelessWidget {
             icon: const Icon(Icons.video_file),
             label: const Text('۱. انتخاب ویدیو'),
           ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: url,
-            enabled: !p.busy,
-            textDirection: TextDirection.ltr,
-            style: const TextStyle(fontSize: 12),
-            decoration: const InputDecoration(
-              labelText: 'آدرس فایل مدل',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.tonalIcon(
-            onPressed: p.busy ? null : () => p.downloadModel(url.text.trim()),
-            icon: const Icon(Icons.download),
-            label: const Text('۲. دانلود مدل (فقط یک بار)'),
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          EnginePanel(p: p, url: url),
+          const SizedBox(height: 12),
           if (transcribing)
             OutlinedButton.icon(
               onPressed: p.cancelRequested ? null : p.cancel,
@@ -745,17 +972,17 @@ class HomeBody extends StatelessWidget {
             FilledButton.tonalIcon(
               onPressed: (p.busy || p.wavPath == null) ? null : p.makeSubtitles,
               icon: const Icon(Icons.subtitles),
-              label: const Text('۳. ساخت زیرنویس'),
+              label: const Text('۲. ساخت زیرنویس'),
             ),
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: canPlay ? onOpenPlayer : null,
             icon: const Icon(Icons.play_circle),
-            label: const Text('۴. مشاهده و ویرایش روی ویدیو'),
+            label: const Text('۳. مشاهده و ویرایش روی ویدیو'),
           ),
           const SizedBox(height: 16),
-          if (p.busy) LinearProgressIndicator(value: p.barValue),
-          const SizedBox(height: 16),
+          if (p.busy) ProgressPanel(value: p.barValue),
+          const SizedBox(height: 12),
           Text(p.shownStatus),
         ],
       ),
@@ -908,6 +1135,9 @@ class SubtitleSegment {
 abstract class SpeechEngine {
   String get name;
 
+  /// Longest audio piece (in seconds) this engine should receive at once.
+  int get maxChunkSeconds;
+
   Future<void> prepare();
 
   Future<List<SubtitleSegment>> transcribe(String wavPath, Duration offset);
@@ -923,12 +1153,16 @@ import 'package:flutter/foundation.dart';
 import 'models.dart';
 import 'sticker_store.dart';
 import 'subtitle_style.dart';
+import 'groq_engine.dart';
 import 'whisper_engine.dart';
 
 enum Phase { idle, extracting, downloading, analyzing, transcribing }
 
 class Pipeline extends ChangeNotifier {
-  final WhisperEngine engine = WhisperEngine();
+  final WhisperEngine whisper = WhisperEngine();
+  final GroqEngine groq = GroqEngine();
+  bool useOnline = true;
+  SpeechEngine get engine => useOnline ? groq : whisper;
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
   final SubtitleStyle style = SubtitleStyle();
@@ -1004,7 +1238,11 @@ extension PipelineRun on Pipeline {
     try {
       await engine.prepare();
       final tmp = await getTemporaryDirectory();
-      final plan = await splitAudio(wav, '${tmp.path}/chunks');
+      final plan = await splitAudio(
+        wav,
+        '${tmp.path}/chunks',
+        engine.maxChunkSeconds,
+      );
       if (plan.chunks.isEmpty) {
         end('گفتاری در صدا پیدا نشد.');
         return;
@@ -1075,12 +1313,12 @@ extension PipelineSetup on Pipeline {
     receivedBytes = 0;
     begin(Phase.downloading);
     try {
-      if (await engine.isModelReady()) {
+      if (await whisper.isModelReady()) {
         end('مدل از قبل آماده است.');
         return;
       }
-      await engine.downloadModel(url, (b) => receivedBytes = b);
-      final ok = await engine.isModelReady();
+      await whisper.downloadModel(url, (b) => receivedBytes = b);
+      final ok = await whisper.isModelReady();
       end(ok ? 'مدل دانلود شد و آماده است.' : 'فایل مدل معتبر به نظر نمی‌رسد.');
     } on EngineException catch (e) {
       end(e.toString());
@@ -1095,7 +1333,6 @@ import 'pipeline.dart';
 
 extension PipelineText on Pipeline {
   String get shownStatus {
-    final secs = clock.elapsed.inSeconds;
     switch (phase) {
       case Phase.idle:
         return status;
@@ -1103,27 +1340,16 @@ extension PipelineText on Pipeline {
         return 'در حال استخراج صدا...';
       case Phase.downloading:
         if (receivedBytes == 0) {
-          return 'در حال اتصال به سرور...\n$secs ثانیه گذشته\n'
-              '(اگر بعد از ۲۰ ثانیه پیام خطا نیامد، VPN را چک کنید)';
+          return 'در حال اتصال به سرور مدل...\n'
+              '(اگر پیام خطا نیامد، VPN را چک کنید)';
         }
         final mb = (receivedBytes / 1048576).toStringAsFixed(0);
-        return 'در حال دانلود مدل...\n'
-            '$mb مگابایت از حدود ۴۶۶ مگابایت\n$secs ثانیه گذشته';
+        return 'در حال دانلود مدل: $mb مگابایت از حدود ۴۶۶ مگابایت';
       case Phase.analyzing:
-        return 'در حال تحلیل صدا و پیدا کردن سکوت‌ها...\n$secs ثانیه گذشته';
+        return 'در حال تحلیل صدا و پیدا کردن سکوت‌ها...';
       case Phase.transcribing:
-        final pct = totalAudioMs > 0 ? doneAudioMs * 100 / totalAudioMs : 0.0;
-        var eta = '؟';
-        if (doneAudioMs > 0) {
-          final left = clock.elapsedMilliseconds *
-              (totalAudioMs - doneAudioMs) /
-              doneAudioMs /
-              1000;
-          eta = left.round().toString();
-        }
-        return 'در حال ساخت زیرنویس (${engine.name})...\n'
-            'تکه $chunksDone از $chunksTotal (${pct.toStringAsFixed(0)}٪)\n'
-            'گذشته: $secs ثانیه | باقی‌مانده تقریبی: $eta ثانیه\n'
+        return 'در حال ساخت زیرنویس (${engine.name})\n'
+            'تکه $chunksDone از $chunksTotal | '
             'بخش‌های زیرنویس تا اینجا: ${segments.length}'
             '${cancelRequested ? '\nدر حال توقف پس از تکه‌ی جاری...' : ''}';
     }
@@ -1311,6 +1537,36 @@ class PlayerTabs extends StatelessWidget {
   }
 }
 
+# ===== lib/progress_panel.dart =====
+import 'package:flutter/material.dart';
+
+/// A thick progress bar with the percentage next to it. A null [value]
+/// shows a moving bar without a percentage.
+class ProgressPanel extends StatelessWidget {
+  const ProgressPanel({super.key, required this.value});
+
+  final double? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = value;
+    return Row(
+      children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(value: v, minHeight: 14),
+          ),
+        ),
+        if (v != null) ...[
+          const SizedBox(width: 8),
+          Text('${(v * 100).round()}٪'),
+        ],
+      ],
+    );
+  }
+}
+
 # ===== lib/segment_list.dart =====
 import 'package:flutter/material.dart';
 
@@ -1357,6 +1613,40 @@ class SegmentList extends StatelessWidget {
       },
     );
   }
+}
+
+# ===== lib/segment_splitter.dart =====
+import 'models.dart';
+
+const int _maxChars = 42;
+
+/// Splits a long subtitle into lines of about 42 characters. Timing is
+/// shared between the lines in proportion to their length.
+List<SubtitleSegment> splitLong(SubtitleSegment s) {
+  if (s.text.length <= _maxChars) return [s];
+  final lines = <String>[];
+  var cur = '';
+  for (final w in s.text.split(RegExp(r'\s+'))) {
+    if (cur.isNotEmpty && cur.length + 1 + w.length > _maxChars) {
+      lines.add(cur);
+      cur = w;
+    } else {
+      cur = cur.isEmpty ? w : '$cur $w';
+    }
+  }
+  if (cur.isNotEmpty) lines.add(cur);
+
+  final total = lines.fold<int>(0, (a, l) => a + l.length);
+  final ms = (s.end - s.start).inMilliseconds;
+  final out = <SubtitleSegment>[];
+  var before = 0;
+  for (final l in lines) {
+    final from = s.start + Duration(milliseconds: ms * before ~/ total);
+    before += l.length;
+    final to = s.start + Duration(milliseconds: ms * before ~/ total);
+    out.add(SubtitleSegment(from, to, l));
+  }
+  return out;
 }
 
 # ===== lib/sticker_actions.dart =====
@@ -2139,6 +2429,9 @@ class WhisperEngine implements SpeechEngine {
 
   @override
   String get name => 'Whisper small (آفلاین)';
+
+  @override
+  int get maxChunkSeconds => 25;
 
   Future<String> modelPath() => _controller.getPath(WhisperModel.small);
 

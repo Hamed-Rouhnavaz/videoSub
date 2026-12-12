@@ -24,7 +24,11 @@ extension PipelineRun on Pipeline {
     try {
       await engine.prepare();
       final tmp = await getTemporaryDirectory();
-      final plan = await splitAudio(wav, '${tmp.path}/chunks');
+      final plan = await splitAudio(
+        wav,
+        '${tmp.path}/chunks',
+        engine.maxChunkSeconds,
+      );
       if (plan.chunks.isEmpty) {
         end('گفتاری در صدا پیدا نشد.');
         return;

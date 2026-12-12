@@ -25,11 +25,11 @@ class ChunkPlan {
 }
 
 /// Splits a 16 kHz mono WAV at silences into chunks of at most 25 seconds.
-Future<ChunkPlan> splitAudio(String wavPath, String outDir) {
-  return Isolate.run(() => _splitSync(wavPath, outDir));
+Future<ChunkPlan> splitAudio(String wavPath, String outDir, int maxSeconds) {
+  return Isolate.run(() => _splitSync(wavPath, outDir, maxSeconds));
 }
 
-ChunkPlan _splitSync(String wavPath, String outDir) {
+ChunkPlan _splitSync(String wavPath, String outDir, int maxSeconds) {
   final bytes = File(wavPath).readAsBytesSync();
   final (offset, length) = findWavData(bytes);
   final frames = (length ~/ 2) ~/ frameSamples;
@@ -41,7 +41,7 @@ ChunkPlan _splitSync(String wavPath, String outDir) {
     offset + frames * frameSamples * 2,
   );
   final silent = silenceMask(frameRms(view, frames));
-  final bounds = planBounds(frames, silenceRuns(silent, 15));
+  final bounds = planBounds(frames, silenceRuns(silent, 15), maxSeconds);
 
   final dir = Directory(outDir);
   if (dir.existsSync()) dir.deleteSync(recursive: true);

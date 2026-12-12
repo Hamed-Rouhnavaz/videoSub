@@ -18,6 +18,9 @@ class WhisperEngine implements SpeechEngine {
   @override
   String get name => 'Whisper small (آفلاین)';
 
+  @override
+  int get maxChunkSeconds => 25;
+
   Future<String> modelPath() => _controller.getPath(WhisperModel.small);
 
   Future<bool> isModelReady() async {

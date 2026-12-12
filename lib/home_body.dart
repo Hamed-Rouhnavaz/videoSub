@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'engine_panel.dart';
 import 'pipeline.dart';
 import 'pipeline_run.dart';
 import 'pipeline_setup.dart';
 import 'pipeline_text.dart';
+import 'progress_panel.dart';
 
 class HomeBody extends StatelessWidget {
   const HomeBody({
@@ -31,25 +33,9 @@ class HomeBody extends StatelessWidget {
             icon: const Icon(Icons.video_file),
             label: const Text('۱. انتخاب ویدیو'),
           ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: url,
-            enabled: !p.busy,
-            textDirection: TextDirection.ltr,
-            style: const TextStyle(fontSize: 12),
-            decoration: const InputDecoration(
-              labelText: 'آدرس فایل مدل',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.tonalIcon(
-            onPressed: p.busy ? null : () => p.downloadModel(url.text.trim()),
-            icon: const Icon(Icons.download),
-            label: const Text('۲. دانلود مدل (فقط یک بار)'),
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          EnginePanel(p: p, url: url),
+          const SizedBox(height: 12),
           if (transcribing)
             OutlinedButton.icon(
               onPressed: p.cancelRequested ? null : p.cancel,
@@ -60,17 +46,17 @@ class HomeBody extends StatelessWidget {
             FilledButton.tonalIcon(
               onPressed: (p.busy || p.wavPath == null) ? null : p.makeSubtitles,
               icon: const Icon(Icons.subtitles),
-              label: const Text('۳. ساخت زیرنویس'),
+              label: const Text('۲. ساخت زیرنویس'),
             ),
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: canPlay ? onOpenPlayer : null,
             icon: const Icon(Icons.play_circle),
-            label: const Text('۴. مشاهده و ویرایش روی ویدیو'),
+            label: const Text('۳. مشاهده و ویرایش روی ویدیو'),
           ),
           const SizedBox(height: 16),
-          if (p.busy) LinearProgressIndicator(value: p.barValue),
-          const SizedBox(height: 16),
+          if (p.busy) ProgressPanel(value: p.barValue),
+          const SizedBox(height: 12),
           Text(p.shownStatus),
         ],
       ),

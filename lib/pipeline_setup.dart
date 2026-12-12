@@ -33,12 +33,12 @@ extension PipelineSetup on Pipeline {
     receivedBytes = 0;
     begin(Phase.downloading);
     try {
-      if (await engine.isModelReady()) {
+      if (await whisper.isModelReady()) {
         end('مدل از قبل آماده است.');
         return;
       }
-      await engine.downloadModel(url, (b) => receivedBytes = b);
-      final ok = await engine.isModelReady();
+      await whisper.downloadModel(url, (b) => receivedBytes = b);
+      final ok = await whisper.isModelReady();
       end(ok ? 'مدل دانلود شد و آماده است.' : 'فایل مدل معتبر به نظر نمی‌رسد.');
     } on EngineException catch (e) {
       end(e.toString());
