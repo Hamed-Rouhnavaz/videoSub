@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'sticker_layer.dart';
+import 'sticker_store.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_style.dart';
 
@@ -9,12 +11,16 @@ class VideoWithSubtitles extends StatelessWidget {
     super.key,
     required this.controller,
     required this.style,
+    required this.stickers,
+    required this.position,
     required this.text,
     required this.onTapSubtitle,
   });
 
   final VideoPlayerController controller;
   final SubtitleStyle style;
+  final StickerStore stickers;
+  final ValueNotifier<Duration> position;
   final String? text;
   final VoidCallback onTapSubtitle;
 
@@ -31,6 +37,7 @@ class VideoWithSubtitles extends StatelessWidget {
             builder: (context, _) => Stack(
               children: [
                 VideoPlayer(controller),
+                StickerLayer(store: stickers, position: position),
                 SubtitleOverlay(
                   text: text,
                   style: style,

@@ -8,6 +8,8 @@ import 'edit_dialog.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
+import 'player_tabs.dart';
+import 'sticker_tab.dart';
 import 'style_sheet.dart';
 import 'video_with_subtitles.dart';
 
@@ -23,6 +25,7 @@ class PlayerPage extends StatefulWidget {
 class _PlayerPageState extends State<PlayerPage> {
   late final VideoPlayerController _vc;
   Timer? _timer;
+  final ValueNotifier<Duration> _pos = ValueNotifier(Duration.zero);
   bool _ready = false;
   bool _playing = false;
   int _current = -1;
@@ -46,6 +49,7 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _pos.dispose();
     _vc.dispose();
     super.dispose();
   }
@@ -53,6 +57,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _poll() async {
     final pos = await _vc.position;
     if (pos == null || !mounted) return;
+    _pos.value = pos;
     final idx = _segs.indexWhere((s) => pos >= s.start && pos < s.end);
     final playing = _vc.value.isPlaying;
     if (idx != _current || playing != _playing) {
@@ -103,6 +108,8 @@ class _PlayerPageState extends State<PlayerPage> {
                     VideoWithSubtitles(
                       controller: _vc,
                       style: widget.pipeline.style,
+                      stickers: widget.pipeline.stickers,
+                      position: _pos,
                       text: cur?.text,
                       onTapSubtitle: () {
                         if (cur != null) _edit(cur);
@@ -115,11 +122,19 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     const Divider(height: 1),
                     Expanded(
-                      child: SegmentList(
-                        segments: _segs,
-                        current: _current,
-                        onSeek: (s) => _vc.seekTo(s.start),
-                        onEdit: _edit,
+                      child: PlayerTabs(
+                        list: SegmentList(
+                          segments: _segs,
+                          current: _current,
+                          onSeek: (s) => _vc.seekTo(s.start),
+                          onEdit: _edit,
+                        ),
+                        stickers: StickerTab(
+                          store: widget.pipeline.stickers,
+                          position: () => _pos.value,
+                          total: _vc.value.duration,
+                          onSeek: _vc.seekTo,
+                        ),
                       ),
                     ),
                   ],

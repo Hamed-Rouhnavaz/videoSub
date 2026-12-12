@@ -584,6 +584,41 @@ class _EditDialogState extends State<_EditDialog> {
   }
 }
 
+# ===== lib/emoji_picker.dart =====
+import 'package:flutter/material.dart';
+
+const List<String> kEmojis = [
+  '\u{1F600}', '\u{1F602}', '\u{1F60D}', '\u{1F60E}', '\u{1F970}',
+  '\u{1F62D}', '\u{1F621}', '\u{1F914}', '\u{1F631}', '\u{1F64F}',
+  '\u{1F44D}', '\u{1F44F}', '\u{1F64C}', '\u{1F4AA}', '\u2764\uFE0F',
+  '\u{1F494}', '\u{1F525}', '\u2B50', '\u2728', '\u{1F389}',
+  '\u{1F381}', '\u{1F339}', '\u{1F338}', '\u2600\uFE0F', '\u{1F319}',
+  '\u26A1', '\u{1F4AF}', '\u2705', '\u274C', '\u2757',
+  '\u2753', '\u{1F451}', '\u{1F48E}', '\u{1F3B5}', '\u{1F4CC}',
+  '\u{1F514}', '\u{1F4A1}', '\u{1F4E2}', '\u{1F3AC}', '\u{1F440}',
+];
+
+Future<String?> pickEmoji(BuildContext context) {
+  return showModalBottomSheet<String>(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: GridView.count(
+        crossAxisCount: 7,
+        padding: const EdgeInsets.all(12),
+        children: [
+          for (final e in kEmojis)
+            InkWell(
+              onTap: () => Navigator.of(sheetContext).pop(e),
+              child: Center(
+                child: Text(e, style: const TextStyle(fontSize: 30)),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 # ===== lib/font_catalog.dart =====
 class FontChoice {
   const FontChoice(this.family, this.label);
@@ -886,6 +921,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'models.dart';
+import 'sticker_store.dart';
 import 'subtitle_style.dart';
 import 'whisper_engine.dart';
 
@@ -896,6 +932,7 @@ class Pipeline extends ChangeNotifier {
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
   final SubtitleStyle style = SubtitleStyle();
+  final StickerStore stickers = StickerStore();
   Timer? _ticker;
 
   Phase phase = Phase.idle;
@@ -1016,6 +1053,7 @@ extension PipelineSetup on Pipeline {
     if (file == null) return;
 
     segments.clear();
+    stickers.clear();
     wavPath = null;
     videoPath = file.path;
     begin(Phase.extracting);
@@ -1113,6 +1151,8 @@ import 'edit_dialog.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
+import 'player_tabs.dart';
+import 'sticker_tab.dart';
 import 'style_sheet.dart';
 import 'video_with_subtitles.dart';
 
@@ -1128,6 +1168,7 @@ class PlayerPage extends StatefulWidget {
 class _PlayerPageState extends State<PlayerPage> {
   late final VideoPlayerController _vc;
   Timer? _timer;
+  final ValueNotifier<Duration> _pos = ValueNotifier(Duration.zero);
   bool _ready = false;
   bool _playing = false;
   int _current = -1;
@@ -1151,6 +1192,7 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _pos.dispose();
     _vc.dispose();
     super.dispose();
   }
@@ -1158,6 +1200,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _poll() async {
     final pos = await _vc.position;
     if (pos == null || !mounted) return;
+    _pos.value = pos;
     final idx = _segs.indexWhere((s) => pos >= s.start && pos < s.end);
     final playing = _vc.value.isPlaying;
     if (idx != _current || playing != _playing) {
@@ -1208,6 +1251,8 @@ class _PlayerPageState extends State<PlayerPage> {
                     VideoWithSubtitles(
                       controller: _vc,
                       style: widget.pipeline.style,
+                      stickers: widget.pipeline.stickers,
+                      position: _pos,
                       text: cur?.text,
                       onTapSubtitle: () {
                         if (cur != null) _edit(cur);
@@ -1220,15 +1265,48 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     const Divider(height: 1),
                     Expanded(
-                      child: SegmentList(
-                        segments: _segs,
-                        current: _current,
-                        onSeek: (s) => _vc.seekTo(s.start),
-                        onEdit: _edit,
+                      child: PlayerTabs(
+                        list: SegmentList(
+                          segments: _segs,
+                          current: _current,
+                          onSeek: (s) => _vc.seekTo(s.start),
+                          onEdit: _edit,
+                        ),
+                        stickers: StickerTab(
+                          store: widget.pipeline.stickers,
+                          position: () => _pos.value,
+                          total: _vc.value.duration,
+                          onSeek: _vc.seekTo,
+                        ),
                       ),
                     ),
                   ],
                 ),
+    );
+  }
+}
+
+# ===== lib/player_tabs.dart =====
+import 'package:flutter/material.dart';
+
+class PlayerTabs extends StatelessWidget {
+  const PlayerTabs({super.key, required this.list, required this.stickers});
+
+  final Widget list;
+  final Widget stickers;
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          const TabBar(
+            tabs: [Tab(text: 'زیرنویس‌ها'), Tab(text: 'استیکرها')],
+          ),
+          Expanded(child: TabBarView(children: [list, stickers])),
+        ],
+      ),
     );
   }
 }
@@ -1277,6 +1355,348 @@ class SegmentList extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+# ===== lib/sticker_actions.dart =====
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+
+import 'emoji_picker.dart';
+import 'sticker_item.dart';
+import 'sticker_store.dart';
+
+const Duration _defaultLength = Duration(seconds: 3);
+
+Future<void> addEmojiSticker(
+  BuildContext context,
+  StickerStore store,
+  Duration at,
+) async {
+  final emoji = await pickEmoji(context);
+  if (emoji == null) return;
+  store.add(StickerItem(emoji: emoji, start: at, end: at + _defaultLength));
+}
+
+Future<void> addImageSticker(StickerStore store, Duration at) async {
+  const group = XTypeGroup(label: 'تصویر', mimeTypes: ['image/*']);
+  final file = await openFile(acceptedTypeGroups: [group]);
+  if (file == null) return;
+  store.add(
+    StickerItem(imagePath: file.path, start: at, end: at + _defaultLength),
+  );
+}
+
+# ===== lib/sticker_editor.dart =====
+import 'package:flutter/material.dart';
+
+import 'sticker_item.dart';
+import 'sticker_store.dart';
+import 'time_stepper.dart';
+
+/// Timing and delete controls for the selected sticker.
+class StickerEditor extends StatelessWidget {
+  const StickerEditor({
+    super.key,
+    required this.store,
+    required this.item,
+    required this.total,
+  });
+
+  final StickerStore store;
+  final StickerItem item;
+  final Duration total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          children: [
+            TimeStepper(
+              label: 'شروع',
+              value: item.start,
+              onChanged: (d) => store.update(() => item.start = d),
+            ),
+            TimeStepper(
+              label: 'پایان',
+              value: item.end,
+              onChanged: (d) => store.update(() => item.end = d),
+            ),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => store.update(() {
+                    item.start = Duration.zero;
+                    item.end = total;
+                  }),
+                  child: const Text('کل ویدیو'),
+                ),
+                TextButton(
+                  onPressed: () => store.update(() => item.rotation = 0),
+                  child: const Text('صاف کردن'),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => store.remove(item),
+                  icon: const Icon(Icons.delete),
+                  label: const Text('حذف'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+# ===== lib/sticker_item.dart =====
+/// A sticker (emoji or image) shown on the video between [start] and [end].
+/// Position and size are fractions of the video size.
+class StickerItem {
+  StickerItem({
+    this.emoji,
+    this.imagePath,
+    required this.start,
+    required this.end,
+    this.cx = 0.5,
+    this.cy = 0.5,
+    this.size = 0.2,
+    this.rotation = 0,
+  });
+
+  final String? emoji;
+  final String? imagePath;
+  Duration start;
+  Duration end;
+  double cx;
+  double cy;
+  double size;
+  double rotation;
+  double baseSize = 0.2;
+  double baseRotation = 0;
+
+  bool visibleAt(Duration t) => t >= start && t < end;
+}
+
+# ===== lib/sticker_layer.dart =====
+import 'package:flutter/material.dart';
+
+import 'sticker_item.dart';
+import 'sticker_store.dart';
+import 'sticker_view.dart';
+
+/// Shows the stickers visible at the current position and lets the user
+/// drag, pinch and rotate them.
+class StickerLayer extends StatelessWidget {
+  const StickerLayer({super.key, required this.store, required this.position});
+
+  final StickerStore store;
+  final ValueNotifier<Duration> position;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([store, position]),
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, c) {
+            final visible = store.items.where((s) => s.visibleAt(position.value));
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                for (final s in visible) _sticker(s, c.maxWidth, c.maxHeight),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _sticker(StickerItem s, double w, double h) {
+    final side = s.size * w;
+    final selected = store.selected == s;
+    return Positioned(
+      left: s.cx * w - side / 2,
+      top: s.cy * h - side / 2,
+      width: side,
+      height: side,
+      child: GestureDetector(
+        onTap: () => store.select(s),
+        onScaleStart: (_) {
+          store.select(s);
+          s.baseSize = s.size;
+          s.baseRotation = s.rotation;
+        },
+        onScaleUpdate: (d) => store.update(() {
+          s.cx = (s.cx + d.focalPointDelta.dx / w).clamp(0.0, 1.0).toDouble();
+          s.cy = (s.cy + d.focalPointDelta.dy / h).clamp(0.0, 1.0).toDouble();
+          s.size = (s.baseSize * d.scale).clamp(0.05, 1.0).toDouble();
+          s.rotation = s.baseRotation + d.rotation;
+        }),
+        child: Transform.rotate(
+          angle: s.rotation,
+          child: Container(
+            decoration: BoxDecoration(
+              border: selected
+                  ? Border.all(color: Colors.tealAccent, width: 2)
+                  : null,
+            ),
+            child: StickerView(item: s, side: side),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+# ===== lib/sticker_store.dart =====
+import 'package:flutter/foundation.dart';
+
+import 'sticker_item.dart';
+
+class StickerStore extends ChangeNotifier {
+  final List<StickerItem> items = [];
+  StickerItem? selected;
+
+  void add(StickerItem s) {
+    items.add(s);
+    selected = s;
+    notifyListeners();
+  }
+
+  void select(StickerItem? s) {
+    selected = s;
+    notifyListeners();
+  }
+
+  void remove(StickerItem s) {
+    items.remove(s);
+    if (selected == s) selected = null;
+    notifyListeners();
+  }
+
+  void clear() {
+    items.clear();
+    selected = null;
+    notifyListeners();
+  }
+
+  void update(VoidCallback change) {
+    change();
+    notifyListeners();
+  }
+}
+
+# ===== lib/sticker_tab.dart =====
+import 'package:flutter/material.dart';
+
+import 'sticker_actions.dart';
+import 'sticker_editor.dart';
+import 'sticker_store.dart';
+
+class StickerTab extends StatelessWidget {
+  const StickerTab({
+    super.key,
+    required this.store,
+    required this.position,
+    required this.total,
+    required this.onSeek,
+  });
+
+  final StickerStore store;
+  final Duration Function() position;
+  final Duration total;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final sel = store.selected;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () => addEmojiSticker(context, store, position()),
+                    icon: const Icon(Icons.emoji_emotions),
+                    label: const Text('اموجی'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: () => addImageSticker(store, position()),
+                    icon: const Icon(Icons.image),
+                    label: const Text('تصویر'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final s in store.items)
+                    ChoiceChip(
+                      label: Text(s.emoji ?? 'تصویر'),
+                      selected: sel == s,
+                      onSelected: (_) {
+                        store.select(s);
+                        onSeek(s.start + const Duration(milliseconds: 100));
+                      },
+                    ),
+                ],
+              ),
+              if (sel != null)
+                StickerEditor(store: store, item: sel, total: total),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+# ===== lib/sticker_view.dart =====
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import 'sticker_item.dart';
+
+/// Draws the content of a sticker (emoji or image) in a square of [side].
+class StickerView extends StatelessWidget {
+  const StickerView({super.key, required this.item, required this.side});
+
+  final StickerItem item;
+  final double side;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = item.imagePath;
+    if (path != null) {
+      return Image.file(
+        File(path),
+        width: side,
+        height: side,
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stack) =>
+            Icon(Icons.broken_image, size: side),
+      );
+    }
+    return SizedBox(
+      width: side,
+      height: side,
+      child: FittedBox(
+        child: Text(item.emoji ?? '', style: const TextStyle(fontSize: 100)),
+      ),
     );
   }
 }
@@ -1600,6 +2020,8 @@ class TimeStepper extends StatelessWidget {
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'sticker_layer.dart';
+import 'sticker_store.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_style.dart';
 
@@ -1608,12 +2030,16 @@ class VideoWithSubtitles extends StatelessWidget {
     super.key,
     required this.controller,
     required this.style,
+    required this.stickers,
+    required this.position,
     required this.text,
     required this.onTapSubtitle,
   });
 
   final VideoPlayerController controller;
   final SubtitleStyle style;
+  final StickerStore stickers;
+  final ValueNotifier<Duration> position;
   final String? text;
   final VoidCallback onTapSubtitle;
 
@@ -1630,6 +2056,7 @@ class VideoWithSubtitles extends StatelessWidget {
             builder: (context, _) => Stack(
               children: [
                 VideoPlayer(controller),
+                StickerLayer(store: stickers, position: position),
                 SubtitleOverlay(
                   text: text,
                   style: style,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'models.dart';
+import 'sticker_store.dart';
 import 'subtitle_style.dart';
 import 'whisper_engine.dart';
 
@@ -13,6 +14,7 @@ class Pipeline extends ChangeNotifier {
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
   final SubtitleStyle style = SubtitleStyle();
+  final StickerStore stickers = StickerStore();
   Timer? _ticker;
 
   Phase phase = Phase.idle;
