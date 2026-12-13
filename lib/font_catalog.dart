@@ -11,4 +11,7 @@ const List<FontChoice> kFonts = [
   FontChoice('Lalezar', 'لاله‌زار'),
   FontChoice('NotoNaskhArabic', 'نسخ'),
   FontChoice('Cairo', 'قاهره'),
+  FontChoice('Inter', 'Inter (شبیه آیفون)'),
+  FontChoice('NotoSansArabic', 'نوتو سنس'),
+  FontChoice('IBMPlexSansArabic', 'پلکس'),
 ];

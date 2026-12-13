@@ -2,3 +2,6 @@ Vazirmatn|وزیرمتن
 Lalezar|لاله‌زار
 NotoNaskhArabic|نسخ
 Cairo|قاهره
+Inter|Inter (شبیه آیفون)
+NotoSansArabic|نوتو سنس
+IBMPlexSansArabic|پلکس

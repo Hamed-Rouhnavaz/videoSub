@@ -1,0 +1,36 @@
+import 'package:flutter/material.dart';
+
+import 'export_job.dart';
+import 'progress_panel.dart';
+
+Future<void> showExportDialog(BuildContext context, ExportJob job) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => ListenableBuilder(
+      listenable: job,
+      builder: (context, _) => PopScope(
+        canPop: !job.running,
+        child: AlertDialog(
+          title: const Text('خروجی ویدیو'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ProgressPanel(value: job.progress),
+              const SizedBox(height: 12),
+              Text(job.status),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed:
+                  job.running ? null : () => Navigator.of(dialogContext).pop(),
+              child: const Text('بستن'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

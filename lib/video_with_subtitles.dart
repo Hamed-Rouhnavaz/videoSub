@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'models.dart';
 import 'sticker_layer.dart';
 import 'sticker_store.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_style.dart';
+import 'word_display.dart';
 
 class VideoWithSubtitles extends StatelessWidget {
   const VideoWithSubtitles({
@@ -13,7 +15,7 @@ class VideoWithSubtitles extends StatelessWidget {
     required this.style,
     required this.stickers,
     required this.position,
-    required this.text,
+    required this.segment,
     required this.onTapSubtitle,
   });
 
@@ -21,7 +23,7 @@ class VideoWithSubtitles extends StatelessWidget {
   final SubtitleStyle style;
   final StickerStore stickers;
   final ValueNotifier<Duration> position;
-  final String? text;
+  final SubtitleSegment? segment;
   final VoidCallback onTapSubtitle;
 
   @override
@@ -33,13 +35,13 @@ class VideoWithSubtitles extends StatelessWidget {
         child: AspectRatio(
           aspectRatio: controller.value.aspectRatio,
           child: ListenableBuilder(
-            listenable: style,
+            listenable: Listenable.merge([style, position]),
             builder: (context, _) => Stack(
               children: [
                 VideoPlayer(controller),
                 StickerLayer(store: stickers, position: position),
                 SubtitleOverlay(
-                  text: text,
+                  text: displayText(segment, position.value, style.wordMode),
                   style: style,
                   onTap: onTapSubtitle,
                 ),

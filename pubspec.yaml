@@ -41,6 +41,7 @@ dependencies:
   video_player: ^2.14.1
   http: ^1.7.0
   shared_preferences: ^2.5.6
+  gal: ^3.0.1
 
 dev_dependencies:
   flutter_test:
@@ -77,6 +78,15 @@ flutter:
     - family: Cairo
       fonts:
         - asset: assets/fonts/Cairo.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+    - family: NotoSansArabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic.ttf
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic.ttf
   # fonts-end
 
   # To add assets to your application, add an assets section, like this:

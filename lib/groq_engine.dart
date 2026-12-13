@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -45,17 +47,39 @@ class GroqEngine implements SpeechEngine {
   }
 
   Future<http.Response> _send(String wav) async {
-    final req = http.MultipartRequest('POST', Uri.parse(_url))
-      ..headers['Authorization'] = 'Bearer ${apiKey.trim()}'
-      ..fields['model'] = _model
-      ..fields['language'] = lang
-      ..fields['response_format'] = 'verbose_json'
-      ..fields['timestamp_granularities[]'] = 'segment'
-      ..fields['temperature'] = '0'
-      ..files.add(await http.MultipartFile.fromPath('file', wav));
+    final boundary = 'videosub${DateTime.now().microsecondsSinceEpoch}';
+    final body = BytesBuilder();
+    void field(String name, String value) {
+      body.add(utf8.encode(
+        '--$boundary\r\nContent-Disposition: form-data; name="$name"'
+        '\r\n\r\n$value\r\n',
+      ));
+    }
+
+    field('model', _model);
+    field('language', lang);
+    field('response_format', 'verbose_json');
+    field('temperature', '0');
+    field('timestamp_granularities[]', 'segment');
+    field('timestamp_granularities[]', 'word');
+    body.add(utf8.encode(
+      '--$boundary\r\nContent-Disposition: form-data; name="file"; '
+      'filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n',
+    ));
+    body.add(await File(wav).readAsBytes());
+    body.add(utf8.encode('\r\n--$boundary--\r\n'));
+
     try {
-      final streamed = await req.send().timeout(const Duration(seconds: 120));
-      return await http.Response.fromStream(streamed);
+      return await http
+          .post(
+            Uri.parse(_url),
+            headers: {
+              'Authorization': 'Bearer ${apiKey.trim()}',
+              'Content-Type': 'multipart/form-data; boundary=$boundary',
+            },
+            body: body.takeBytes(),
+          )
+          .timeout(const Duration(seconds: 120));
     } on TimeoutException {
       throw const EngineException(
         'پاسخی از Groq نرسید (مهلت تمام شد). اینترنت یا VPN را چک کنید.',
@@ -67,18 +91,34 @@ class GroqEngine implements SpeechEngine {
 
   List<SubtitleSegment> _parse(List<int> bytes, Duration offset) {
     final data = json.decode(utf8.decode(bytes)) as Map<String, dynamic>;
+    final words = <WordTiming>[];
+    for (final w in (data['words'] as List<dynamic>? ?? [])) {
+      final m = w as Map<String, dynamic>;
+      final t = (m['word'] as String? ?? '').trim();
+      if (t.isEmpty) continue;
+      words.add(WordTiming(
+        t,
+        offset + _secs(m['start']),
+        offset + _secs(m['end']),
+      ));
+    }
+
     final out = <SubtitleSegment>[];
+    var wi = 0;
     for (final s in (data['segments'] as List<dynamic>? ?? [])) {
       final m = s as Map<String, dynamic>;
+      final start = offset + _secs(m['start']);
+      final end = offset + _secs(m['end']);
+      final mine = <WordTiming>[];
+      while (wi < words.length &&
+          words[wi].start < end - const Duration(milliseconds: 30)) {
+        mine.add(words[wi]);
+        wi++;
+      }
       final text = (m['text'] as String? ?? '').trim();
       final noSpeech = (m['no_speech_prob'] as num?)?.toDouble() ?? 0;
       if (text.isEmpty || noSpeech > 0.6) continue;
-      final seg = SubtitleSegment(
-        offset + _secs(m['start']),
-        offset + _secs(m['end']),
-        text,
-      );
-      out.addAll(splitLong(seg));
+      out.addAll(splitLong(SubtitleSegment(start, end, text, mine)));
     }
     return out;
   }

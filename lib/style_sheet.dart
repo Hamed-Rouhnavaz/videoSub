@@ -4,6 +4,7 @@ import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
 import 'subtitle_style.dart';
+import 'word_mode.dart';
 
 Future<void> showStyleSheet(BuildContext context, SubtitleStyle style) {
   final maxHeight = MediaQuery.of(context).size.height * 0.45;
@@ -45,6 +46,19 @@ class _StyleSheet extends StatelessWidget {
                         style.update(() => style.fontFamily = f.family),
                   ),
               ],
+            ),
+            const SizedBox(height: 8),
+            const Text('نحوه‌ی نمایش'),
+            const SizedBox(height: 8),
+            SegmentedButton<WordMode>(
+              segments: const [
+                ButtonSegment(value: WordMode.full, label: Text('کامل')),
+                ButtonSegment(value: WordMode.single, label: Text('تک‌کلمه')),
+                ButtonSegment(value: WordMode.build, label: Text('تدریجی')),
+              ],
+              selected: {style.wordMode},
+              onSelectionChanged: (s) =>
+                  style.update(() => style.wordMode = s.first),
             ),
             LabeledSlider(
               label: 'اندازه',

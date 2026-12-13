@@ -1,0 +1,85 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' show Size;
+
+import 'package:flutter/foundation.dart';
+import 'package:gal/gal.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'models.dart';
+import 'overlay_renderer.dart';
+import 'overlay_timeline.dart';
+import 'sticker_item.dart';
+import 'subtitle_style.dart';
+import 'video_exporter.dart';
+
+class ExportJob extends ChangeNotifier {
+  double progress = 0;
+  String status = 'در حال آماده‌سازی...';
+  bool running = true;
+
+  void _set(String text, double p) {
+    status = text;
+    progress = p;
+    notifyListeners();
+  }
+
+  Future<void> run({
+    required String videoPath,
+    required List<SubtitleSegment> segments,
+    required List<StickerItem> stickers,
+    required SubtitleStyle style,
+    required Size size,
+    required int totalMs,
+  }) async {
+    try {
+      final f = math.min(1.0, 1080 / math.max(size.width, size.height));
+      final ow = (size.width * f / 2).round() * 2;
+      final oh = (size.height * f / 2).round() * 2;
+      final tmp = await getTemporaryDirectory();
+      final dir = '${tmp.path}/overlay';
+      final out = '${tmp.path}/videosub_export.mp4';
+
+      const layers = 'در حال ساخت لایه‌های زیرنویس و استیکر...';
+      const video = 'در حال ساخت ویدیو...';
+      _set(layers, 0);
+      final states = buildTimeline(
+        segments: segments,
+        stickers: stickers,
+        style: style,
+        totalMs: totalMs,
+      );
+      final plan = await renderOverlays(
+        states: states,
+        style: style,
+        size: Size(ow.toDouble(), oh.toDouble()),
+        dir: dir,
+        onProgress: (v) => _set(layers, v * 0.4),
+      );
+
+      _set(video, 0.4);
+      await burnOverlay(
+        videoPath: videoPath,
+        listPath: plan.listPath,
+        outPath: out,
+        width: ow,
+        height: oh,
+        totalMs: totalMs,
+        bitrate: (ow * oh * 2).clamp(1500000, 10000000).toInt(),
+        onProgress: (v) => _set(video, 0.4 + v * 0.55),
+      );
+
+      _set('در حال ذخیره در گالری...', 0.97);
+      await Gal.putVideo(out);
+      await File(out).delete();
+      Directory(dir).deleteSync(recursive: true);
+      _set('تمام شد. ویدیو در گالری گوشی ذخیره شد.', 1);
+    } on EngineException catch (e) {
+      _set(e.toString(), 0);
+    } catch (e) {
+      _set('خطا: $e', 0);
+    }
+    running = false;
+    notifyListeners();
+  }
+}

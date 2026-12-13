@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import 'edit_dialog.dart';
+import 'export_dialog.dart';
+import 'export_job.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
@@ -68,6 +70,23 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _export() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final p = widget.pipeline;
+    final job = ExportJob();
+    job.run(
+      videoPath: p.videoPath!,
+      segments: _segs,
+      stickers: p.stickers.items,
+      style: p.style,
+      size: _vc.value.size,
+      totalMs: _vc.value.duration.inMilliseconds,
+    );
+    await showExportDialog(context, job);
+    job.dispose();
+  }
+
   Future<void> _openStyle() async {
     await _vc.pause();
     if (_current < 0 && _segs.isNotEmpty) {
@@ -94,6 +113,10 @@ class _PlayerPageState extends State<PlayerPage> {
         title: const Text('زیرنویس روی ویدیو'),
         actions: [
           IconButton(
+            onPressed: _export,
+            icon: const Icon(Icons.movie_creation),
+          ),
+          IconButton(
             onPressed: _openStyle,
             icon: const Icon(Icons.palette),
           ),
@@ -110,7 +133,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       style: widget.pipeline.style,
                       stickers: widget.pipeline.stickers,
                       position: _pos,
-                      text: cur?.text,
+                      segment: cur,
                       onTapSubtitle: () {
                         if (cur != null) _edit(cur);
                       },

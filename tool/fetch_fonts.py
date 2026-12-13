@@ -16,6 +16,25 @@ FONTS = {
         "قاهره",
         ["Cairo[slnt,wght].ttf", "Cairo[wght].ttf", "Cairo-Regular.ttf"],
     ),
+    "Inter": (
+        "inter",
+        "Inter (شبیه آیفون)",
+        ["Inter[opsz,wght].ttf", "Inter[wght].ttf"],
+    ),
+    "NotoSansArabic": (
+        "notosansarabic",
+        "نوتو سنس",
+        [
+            "NotoSansArabic[wdth,wght].ttf",
+            "NotoSansArabic[wght].ttf",
+            "NotoSansArabic-Regular.ttf",
+        ],
+    ),
+    "IBMPlexSansArabic": (
+        "ibmplexsansarabic",
+        "پلکس",
+        ["IBMPlexSansArabic-Regular.ttf"],
+    ),
 }
 
 os.makedirs("assets/fonts", exist_ok=True)

@@ -3,6 +3,7 @@ import 'package:path_provider/path_provider.dart';
 import 'audio_chunker.dart';
 import 'models.dart';
 import 'pipeline.dart';
+import 'word_display.dart';
 
 extension PipelineRun on Pipeline {
   void cancel() {
@@ -40,7 +41,11 @@ extension PipelineRun on Pipeline {
 
       for (final c in plan.chunks) {
         if (cancelRequested) break;
-        segments.addAll(await engine.transcribe(c.path, c.start));
+        final fresh = await engine.transcribe(c.path, c.start);
+        for (final s in fresh) {
+          if (s.words.isEmpty) rebuildWords(s);
+        }
+        segments.addAll(fresh);
         chunksDone++;
         doneAudioMs += c.endMs - c.startMs;
         refresh();

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'word_mode.dart';
+
 /// Look of the subtitles. Sizes are fractions of the video size so the same
 /// style looks identical in the preview and in the exported video.
 class SubtitleStyle extends ChangeNotifier {
@@ -10,6 +12,7 @@ class SubtitleStyle extends ChangeNotifier {
   double bgOpacity = 0.6;
   bool bold = false;
   bool outline = false;
+  WordMode wordMode = WordMode.full;
   double bottomFraction = 0.06;
 
   void update(VoidCallback change) {

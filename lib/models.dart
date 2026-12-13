@@ -7,12 +7,22 @@ class EngineException implements Exception {
   String toString() => message;
 }
 
+class WordTiming {
+  WordTiming(this.text, this.start, this.end);
+
+  String text;
+  Duration start;
+  Duration end;
+}
+
 class SubtitleSegment {
-  SubtitleSegment(this.start, this.end, this.text);
+  SubtitleSegment(this.start, this.end, this.text, [List<WordTiming>? words])
+      : words = words ?? [];
 
   Duration start;
   Duration end;
   String text;
+  List<WordTiming> words;
 }
 
 abstract class SpeechEngine {

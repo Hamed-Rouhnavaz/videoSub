@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'time_stepper.dart';
+import 'word_display.dart';
 
 /// Returns 'save', 'delete' or null (cancelled).
 Future<String?> showEditDialog(BuildContext context, SubtitleSegment seg) {
@@ -40,11 +41,23 @@ class _EditDialogState extends State<_EditDialog> {
   }
 
   void _save() {
-    widget.seg.text = _text.text.trim();
-    widget.seg.start = _start;
-    widget.seg.end = _end > _start
-        ? _end
-        : _start + const Duration(milliseconds: 500);
+    final seg = widget.seg;
+    final text = _text.text.trim();
+    final end =
+        _end > _start ? _end : _start + const Duration(milliseconds: 500);
+    final rebuild = text != seg.text || (end - _start) != (seg.end - seg.start);
+    final shift = _start - seg.start;
+    seg.text = text;
+    seg.start = _start;
+    seg.end = end;
+    if (rebuild) {
+      rebuildWords(seg);
+    } else {
+      for (final w in seg.words) {
+        w.start += shift;
+        w.end += shift;
+      }
+    }
     Navigator.of(context).pop('save');
   }
 
