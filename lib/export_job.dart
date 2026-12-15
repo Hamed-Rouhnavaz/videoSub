@@ -8,6 +8,7 @@ import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'export_quality.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
 import 'overlay_timeline.dart';
@@ -41,9 +42,10 @@ class ExportJob extends ChangeNotifier {
     required SubtitleStyle style,
     required Size size,
     required int totalMs,
+    required ExportQuality quality,
   }) async {
     try {
-      final f = math.min(1.0, 1280 / math.max(size.width, size.height));
+      final f = math.min(1.0, quality.maxSide / math.max(size.width, size.height));
       final ow = (size.width * f / 2).round() * 2;
       final oh = (size.height * f / 2).round() * 2;
       final tmp = await getTemporaryDirectory();
@@ -80,7 +82,10 @@ class ExportJob extends ChangeNotifier {
         width: ow,
         height: oh,
         totalMs: totalMs,
-        bitrate: (ow * oh * 2).clamp(1500000, 10000000).toInt(),
+        bitrate: (ow * oh * quality.bitrateFactor)
+            .clamp(1500000, 12000000)
+            .toInt(),
+        mpegQ: quality.mpegQ,
         tryHardware: !hwBroken,
         isCancelled: () => cancelled,
         onProgress: (v) => _set(video, 0.4 + v * 0.55),

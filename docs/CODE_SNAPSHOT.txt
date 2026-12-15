@@ -834,6 +834,7 @@ import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'export_quality.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
 import 'overlay_timeline.dart';
@@ -867,9 +868,10 @@ class ExportJob extends ChangeNotifier {
     required SubtitleStyle style,
     required Size size,
     required int totalMs,
+    required ExportQuality quality,
   }) async {
     try {
-      final f = math.min(1.0, 1280 / math.max(size.width, size.height));
+      final f = math.min(1.0, quality.maxSide / math.max(size.width, size.height));
       final ow = (size.width * f / 2).round() * 2;
       final oh = (size.height * f / 2).round() * 2;
       final tmp = await getTemporaryDirectory();
@@ -906,7 +908,10 @@ class ExportJob extends ChangeNotifier {
         width: ow,
         height: oh,
         totalMs: totalMs,
-        bitrate: (ow * oh * 2).clamp(1500000, 10000000).toInt(),
+        bitrate: (ow * oh * quality.bitrateFactor)
+            .clamp(1500000, 12000000)
+            .toInt(),
+        mpegQ: quality.mpegQ,
         tryHardware: !hwBroken,
         isCancelled: () => cancelled,
         onProgress: (v) => _set(video, 0.4 + v * 0.55),
@@ -933,6 +938,74 @@ class ExportJob extends ChangeNotifier {
     running = false;
     notifyListeners();
   }
+}
+
+# ===== lib/export_picker.dart =====
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'export_quality.dart';
+
+const String _prefKey = 'export_quality';
+
+/// Asks the user for the output quality and remembers the last choice.
+Future<ExportQuality?> pickExportQuality(BuildContext context) async {
+  final prefs = await SharedPreferences.getInstance();
+  final saved = prefs.getString(_prefKey);
+  final last = ExportQuality.values.firstWhere(
+    (q) => q.name == saved,
+    orElse: () => ExportQuality.medium,
+  );
+  if (!context.mounted) return null;
+
+  final picked = await showDialog<ExportQuality>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('کیفیت خروجی'),
+      children: [
+        for (final q in ExportQuality.values)
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop(q),
+            child: ListTile(
+              dense: true,
+              title: Text(q.label),
+              subtitle: Text(q.hint),
+              trailing: q == last ? const Icon(Icons.check) : null,
+            ),
+          ),
+      ],
+    ),
+  );
+  if (picked != null) await prefs.setString(_prefKey, picked.name);
+  return picked;
+}
+
+# ===== lib/export_quality.dart =====
+/// Output quality presets for the exported video.
+enum ExportQuality {
+  fast('سریع و کم‌حجم', 'ضلع بلند ۷۲۰ پیکسل؛ ساخت سریع‌تر', 720, 8, 1),
+  medium('متوسط', 'ضلع بلند ۱۲۸۰ پیکسل؛ پیشنهادی', 1280, 4, 2),
+  high('بالا', 'ضلع بلند ۱۹۲۰ پیکسل؛ کندتر و پرحجم‌تر', 1920, 2, 4);
+
+  const ExportQuality(
+    this.label,
+    this.hint,
+    this.maxSide,
+    this.mpegQ,
+    this.bitrateFactor,
+  );
+
+  final String label;
+  final String hint;
+
+  /// Longest side of the output video in pixels.
+  final int maxSide;
+
+  /// MPEG-4 quality scale: smaller numbers mean better quality.
+  final int mpegQ;
+
+  /// Hardware encoder bitrate = width * height * this factor.
+  final int bitrateFactor;
 }
 
 # ===== lib/font_catalog.dart =====
@@ -1906,6 +1979,7 @@ import 'package:video_player/video_player.dart';
 import 'edit_dialog.dart';
 import 'export_dialog.dart';
 import 'export_job.dart';
+import 'export_picker.dart';
 import 'project_io.dart';
 import 'srt_share.dart';
 import 'models.dart';
@@ -2004,6 +2078,8 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _export() async {
     await _vc.pause();
     if (!mounted) return;
+    final quality = await pickExportQuality(context);
+    if (quality == null || !mounted) return;
     final p = widget.pipeline;
     final job = ExportJob();
     job.run(
@@ -2013,6 +2089,7 @@ class _PlayerPageState extends State<PlayerPage> {
       style: p.style,
       size: _vc.value.size,
       totalMs: _vc.value.duration.inMilliseconds,
+      quality: quality,
     );
     await showExportDialog(context, job);
     job.dispose();
@@ -3369,6 +3446,7 @@ Future<bool> burnOverlay({
   required int height,
   required int totalMs,
   required int bitrate,
+  required int mpegQ,
   required bool tryHardware,
   required bool Function() isCancelled,
   required void Function(double) onProgress,
@@ -3382,7 +3460,7 @@ Future<bool> burnOverlay({
       '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12',
       40,
     ),
-    const _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v 4 -pix_fmt yuv420p', 120),
+    _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p', 120),
   ];
 
   var lastTail = '';

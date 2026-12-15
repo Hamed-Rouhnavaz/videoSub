@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import 'edit_dialog.dart';
 import 'export_dialog.dart';
 import 'export_job.dart';
+import 'export_picker.dart';
 import 'project_io.dart';
 import 'srt_share.dart';
 import 'models.dart';
@@ -105,6 +106,8 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _export() async {
     await _vc.pause();
     if (!mounted) return;
+    final quality = await pickExportQuality(context);
+    if (quality == null || !mounted) return;
     final p = widget.pipeline;
     final job = ExportJob();
     job.run(
@@ -114,6 +117,7 @@ class _PlayerPageState extends State<PlayerPage> {
       style: p.style,
       size: _vc.value.size,
       totalMs: _vc.value.duration.inMilliseconds,
+      quality: quality,
     );
     await showExportDialog(context, job);
     job.dispose();

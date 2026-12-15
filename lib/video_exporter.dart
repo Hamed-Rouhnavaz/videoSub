@@ -24,6 +24,7 @@ Future<bool> burnOverlay({
   required int height,
   required int totalMs,
   required int bitrate,
+  required int mpegQ,
   required bool tryHardware,
   required bool Function() isCancelled,
   required void Function(double) onProgress,
@@ -37,7 +38,7 @@ Future<bool> burnOverlay({
       '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12',
       40,
     ),
-    const _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v 4 -pix_fmt yuv420p', 120),
+    _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p', 120),
   ];
 
   var lastTail = '';
