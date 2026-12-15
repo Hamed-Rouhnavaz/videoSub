@@ -16,7 +16,7 @@ class _Encoder {
 /// Burns the overlay frames into the video with FFmpeg. Tries the phone's
 /// hardware H.264 encoder first; if it fails or stops answering, falls back
 /// to the software MPEG-4 encoder.
-Future<void> burnOverlay({
+Future<bool> burnOverlay({
   required String videoPath,
   required String listPath,
   required String outPath,
@@ -24,6 +24,7 @@ Future<void> burnOverlay({
   required int height,
   required int totalMs,
   required int bitrate,
+  required bool tryHardware,
   required bool Function() isCancelled,
   required void Function(double) onProgress,
   required void Function(String) onInfo,
@@ -40,7 +41,7 @@ Future<void> burnOverlay({
   ];
 
   var lastTail = '';
-  for (final enc in encoders) {
+  for (final enc in encoders.skip(tryHardware ? 0 : 1)) {
     final cmd = '-y -i "$videoPath" -f concat -safe 0 -i "$listPath" '
         '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
         '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
@@ -85,7 +86,7 @@ Future<void> burnOverlay({
     });
     final ok = await done.future;
     watchdog.cancel();
-    if (ok) return;
+    if (ok) return enc == encoders.first;
     lastTail = tail.join('\n');
     if (isCancelled()) throw const EngineException('لغو شد.');
   }

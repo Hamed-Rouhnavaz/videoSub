@@ -6,6 +6,7 @@ import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 import 'overlay_renderer.dart';
@@ -70,7 +71,9 @@ class ExportJob extends ChangeNotifier {
       );
 
       _set(video, 0.4);
-      await burnOverlay(
+      final prefs = await SharedPreferences.getInstance();
+      final hwBroken = prefs.getBool('hw_encoder_broken') ?? false;
+      final usedHw = await burnOverlay(
         videoPath: videoPath,
         listPath: plan.listPath,
         outPath: out,
@@ -78,6 +81,7 @@ class ExportJob extends ChangeNotifier {
         height: oh,
         totalMs: totalMs,
         bitrate: (ow * oh * 2).clamp(1500000, 10000000).toInt(),
+        tryHardware: !hwBroken,
         isCancelled: () => cancelled,
         onProgress: (v) => _set(video, 0.4 + v * 0.55),
         onInfo: (t) {
@@ -86,6 +90,9 @@ class ExportJob extends ChangeNotifier {
         },
       );
 
+      if (!hwBroken && !usedHw) {
+        await prefs.setBool('hw_encoder_broken', true);
+      }
       _set('در حال ذخیره در گالری...', 0.97);
       await Gal.putVideo(out);
       await File(out).delete();
