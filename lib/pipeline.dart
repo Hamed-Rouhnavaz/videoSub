@@ -26,6 +26,8 @@ class Pipeline extends ChangeNotifier {
   String? videoPath;
   String? projectId;
   String? projectName;
+  int trimStartMs = 0;
+  int? trimEndMs;
   String? wavPath;
   double audioSeconds = 0;
   int receivedBytes = 0;

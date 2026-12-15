@@ -89,6 +89,7 @@ Map<String, dynamic> styleToJson(SubtitleStyle s) {
     'outline': s.outline,
     'bottom': s.bottomFraction,
     'mode': s.wordMode.name,
+    'hl': s.highlightColor.toARGB32(),
   };
 }
 
@@ -102,6 +103,7 @@ void applyStyleJson(SubtitleStyle s, Object? raw) {
   s.bold = m['bold'] as bool? ?? s.bold;
   s.outline = m['outline'] as bool? ?? s.outline;
   s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
+  s.highlightColor = Color((m['hl'] as int?) ?? s.highlightColor.toARGB32());
   s.wordMode = WordMode.values.firstWhere(
     (e) => e.name == m['mode'],
     orElse: () => WordMode.full,

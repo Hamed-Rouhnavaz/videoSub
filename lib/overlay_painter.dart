@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'highlight_span.dart';
 import 'sticker_item.dart';
 import 'subtitle_style.dart';
 
@@ -28,15 +29,19 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   final padV = fs * 0.25;
   final base = style.textStyle(fs);
 
-  TextPainter make(TextStyle st) {
+  TextPainter make(InlineSpan span) {
     return TextPainter(
-      text: TextSpan(text: text, style: st),
+      text: span,
       textDirection: TextDirection.rtl,
       textAlign: TextAlign.center,
     )..layout(maxWidth: size.width * 0.956 - padH * 2);
   }
 
-  final fill = make(base.copyWith(color: style.textColor));
+  final fill = make(buildSpan(
+    text,
+    base.copyWith(color: style.textColor),
+    style.highlightColor,
+  ));
   final w = fill.width + padH * 2;
   final h = fill.height + padV * 2;
   final left = (size.width - w) / 2;
@@ -51,12 +56,15 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   );
   final at = Offset(left + padH, top + padV);
   if (style.outline) {
-    make(base.copyWith(
-      foreground: Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = fs * 0.14
-        ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xFF000000),
+    make(TextSpan(
+      text: stripMarkers(text),
+      style: base.copyWith(
+        foreground: Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = fs * 0.14
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFF000000),
+      ),
     )).paint(canvas, at);
   }
   fill.paint(canvas, at);

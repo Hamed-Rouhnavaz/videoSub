@@ -53,6 +53,7 @@ Future<void> saveProject(Pipeline p) async {
     'segments': segmentsToJson(p.segments),
     'stickers': stickersToJson(items),
     'style': styleToJson(p.style),
+    'trim': {'s': p.trimStartMs, 'e': p.trimEndMs},
   };
   await File('${dir.path}/project.json').writeAsString(json.encode(data));
 }
@@ -70,6 +71,9 @@ Future<void> loadProject(Pipeline p, String id) async {
   p.projectName = m['name'] as String?;
   p.videoPath = video;
   p.wavPath = null;
+  final trim = m['trim'] as Map<String, dynamic>?;
+  p.trimStartMs = (trim?['s'] as num?)?.toInt() ?? 0;
+  p.trimEndMs = (trim?['e'] as num?)?.toInt();
   p.segments
     ..clear()
     ..addAll(segmentsFromJson(m['segments']));

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'highlight_span.dart';
 import 'subtitle_style.dart';
 
 /// One subtitle line drawn with the chosen style.
@@ -18,15 +19,18 @@ class SubtitleText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = style.textStyle(fontSize);
-    Widget label = Text(
-      text,
+    Widget label = Text.rich(
+      buildSpan(
+        text,
+        base.copyWith(color: style.textColor),
+        style.highlightColor,
+      ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.rtl,
-      style: base.copyWith(color: style.textColor),
     );
     if (style.outline) {
       final stroke = Text(
-        text,
+        stripMarkers(text),
         textAlign: TextAlign.center,
         textDirection: TextDirection.rtl,
         style: base.copyWith(

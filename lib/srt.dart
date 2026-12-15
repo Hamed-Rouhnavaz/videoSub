@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'models.dart';
 
 String srtTime(Duration d) {
@@ -6,15 +8,29 @@ String srtTime(Duration d) {
   return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)},$ms';
 }
 
-String buildSrt(List<SubtitleSegment> segments) {
-  final sorted = [...segments]..sort((a, b) => a.start.compareTo(b.start));
-  final b = StringBuffer();
-  for (var i = 0; i < sorted.length; i++) {
-    final s = sorted[i];
-    b.writeln(i + 1);
-    b.writeln('${srtTime(s.start)} --> ${srtTime(s.end)}');
-    b.writeln(s.text);
-    b.writeln();
+/// Builds an SRT file. Only the part between [startMs] and [endMs] is kept
+/// and times are shifted so the first kept moment is zero.
+String buildSrt(List<SubtitleSegment> segments, {int startMs = 0, int? endMs}) {
+  final end = endMs ?? (1 << 40);
+  final items = <(Duration, Duration, String)>[];
+  for (final s in segments) {
+    final a = s.start.inMilliseconds;
+    final b = s.end.inMilliseconds;
+    if (b <= startMs || a >= end) continue;
+    items.add((
+      Duration(milliseconds: math.max(a, startMs) - startMs),
+      Duration(milliseconds: math.min(b, end) - startMs),
+      s.text,
+    ));
   }
-  return b.toString();
+  items.sort((x, y) => x.$1.compareTo(y.$1));
+
+  final out = StringBuffer();
+  for (var i = 0; i < items.length; i++) {
+    out.writeln(i + 1);
+    out.writeln('${srtTime(items[i].$1)} --> ${srtTime(items[i].$2)}');
+    out.writeln(items[i].$3);
+    out.writeln();
+  }
+  return out.toString();
 }

@@ -54,8 +54,10 @@ class _StyleSheet extends StatelessWidget {
               segments: const [
                 ButtonSegment(value: WordMode.full, label: Text('کامل')),
                 ButtonSegment(value: WordMode.single, label: Text('تک‌کلمه')),
+                ButtonSegment(value: WordMode.highlight, label: Text('هایلایت')),
                 ButtonSegment(value: WordMode.build, label: Text('تدریجی')),
               ],
+              showSelectedIcon: false,
               selected: {style.wordMode},
               onSelectionChanged: (s) =>
                   style.update(() => style.wordMode = s.first),
@@ -91,6 +93,13 @@ class _StyleSheet extends StatelessWidget {
             ColorSwatches(
               selected: style.textColor,
               onPick: (c) => style.update(() => style.textColor = c),
+            ),
+            const SizedBox(height: 12),
+            const Text('رنگ هایلایت'),
+            const SizedBox(height: 8),
+            ColorSwatches(
+              selected: style.highlightColor,
+              onPick: (c) => style.update(() => style.highlightColor = c),
             ),
             const SizedBox(height: 12),
             const Text('رنگ پس‌زمینه'),

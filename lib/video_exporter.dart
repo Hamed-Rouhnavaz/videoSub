@@ -23,6 +23,7 @@ Future<bool> burnOverlay({
   required int width,
   required int height,
   required int totalMs,
+  required int startMs,
   required int bitrate,
   required int mpegQ,
   required bool tryHardware,
@@ -43,7 +44,7 @@ Future<bool> burnOverlay({
 
   var lastTail = '';
   for (final enc in encoders.skip(tryHardware ? 0 : 1)) {
-    final cmd = '-y -i "$videoPath" -f concat -safe 0 -i "$listPath" '
+    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} -i "$videoPath" -f concat -safe 0 -i "$listPath" '
         '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
         '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
     final done = Completer<bool>();

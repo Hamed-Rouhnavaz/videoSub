@@ -41,10 +41,15 @@ class ExportJob extends ChangeNotifier {
     required List<StickerItem> stickers,
     required SubtitleStyle style,
     required Size size,
-    required int totalMs,
+    required int startMs,
+    required int endMs,
     required ExportQuality quality,
   }) async {
+    final totalMs = endMs - startMs;
     try {
+      if (totalMs <= 0) {
+        throw const EngineException('بازه‌ی برش معتبر نیست.');
+      }
       final f = math.min(1.0, quality.maxSide / math.max(size.width, size.height));
       final ow = (size.width * f / 2).round() * 2;
       final oh = (size.height * f / 2).round() * 2;
@@ -59,7 +64,8 @@ class ExportJob extends ChangeNotifier {
         segments: segments,
         stickers: stickers,
         style: style,
-        totalMs: totalMs,
+        startMs: startMs,
+        endMs: endMs,
       );
       final plan = await renderOverlays(
         states: states,
@@ -82,6 +88,7 @@ class ExportJob extends ChangeNotifier {
         width: ow,
         height: oh,
         totalMs: totalMs,
+        startMs: startMs,
         bitrate: (ow * oh * quality.bitrateFactor)
             .clamp(1500000, 12000000)
             .toInt(),

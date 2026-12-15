@@ -867,10 +867,15 @@ class ExportJob extends ChangeNotifier {
     required List<StickerItem> stickers,
     required SubtitleStyle style,
     required Size size,
-    required int totalMs,
+    required int startMs,
+    required int endMs,
     required ExportQuality quality,
   }) async {
+    final totalMs = endMs - startMs;
     try {
+      if (totalMs <= 0) {
+        throw const EngineException('بازه‌ی برش معتبر نیست.');
+      }
       final f = math.min(1.0, quality.maxSide / math.max(size.width, size.height));
       final ow = (size.width * f / 2).round() * 2;
       final oh = (size.height * f / 2).round() * 2;
@@ -885,7 +890,8 @@ class ExportJob extends ChangeNotifier {
         segments: segments,
         stickers: stickers,
         style: style,
-        totalMs: totalMs,
+        startMs: startMs,
+        endMs: endMs,
       );
       final plan = await renderOverlays(
         states: states,
@@ -908,6 +914,7 @@ class ExportJob extends ChangeNotifier {
         width: ow,
         height: oh,
         totalMs: totalMs,
+        startMs: startMs,
         bitrate: (ow * oh * quality.bitrateFactor)
             .clamp(1500000, 12000000)
             .toInt(),
@@ -1006,6 +1013,150 @@ enum ExportQuality {
 
   /// Hardware encoder bitrate = width * height * this factor.
   final int bitrateFactor;
+}
+
+# ===== lib/find_dialog.dart =====
+import 'package:flutter/material.dart';
+
+import 'find_replace.dart';
+import 'models.dart';
+
+/// Returns the number of replacements made, or null if nothing was changed.
+Future<int?> showFindDialog(BuildContext context, List<SubtitleSegment> segs) {
+  return showDialog<int>(
+    context: context,
+    builder: (_) => _FindDialog(segs: segs),
+  );
+}
+
+class _FindDialog extends StatefulWidget {
+  const _FindDialog({required this.segs});
+
+  final List<SubtitleSegment> segs;
+
+  @override
+  State<_FindDialog> createState() => _FindDialogState();
+}
+
+class _FindDialogState extends State<_FindDialog> {
+  final TextEditingController _find = TextEditingController();
+  final TextEditingController _with = TextEditingController();
+
+  @override
+  void dispose() {
+    _find.dispose();
+    _with.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _find.text.trim();
+    final count = query.isEmpty ? 0 : countMatches(widget.segs, query);
+    return AlertDialog(
+      title: const Text('پیدا و جایگزین'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _find,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'کلمه یا عبارت'),
+              onChanged: (_) => setState(() {}),
+            ),
+            TextField(
+              controller: _with,
+              decoration: const InputDecoration(
+                labelText: 'جایگزین (خالی = حذف)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(query.isEmpty ? '' : '$count مورد پیدا شد'),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('بستن'),
+        ),
+        FilledButton(
+          onPressed: count == 0
+              ? null
+              : () {
+                  final n = replaceAllText(widget.segs, query, _with.text);
+                  Navigator.of(context).pop(n);
+                },
+          child: const Text('جایگزینی همه'),
+        ),
+      ],
+    );
+  }
+}
+
+# ===== lib/find_replace.dart =====
+import 'models.dart';
+import 'word_display.dart';
+
+/// Treats Arabic yeh/kaf the same as the Persian letters.
+String _norm(String s) => s
+    .replaceAll('\u064A', '\u06CC')
+    .replaceAll('\u0643', '\u06A9')
+    .replaceAll('\u0649', '\u06CC');
+
+int _countIn(String text, String nq) {
+  final n = _norm(text);
+  var count = 0;
+  var i = n.indexOf(nq);
+  while (i >= 0) {
+    count++;
+    i = n.indexOf(nq, i + nq.length);
+  }
+  return count;
+}
+
+int countMatches(List<SubtitleSegment> segs, String query) {
+  final nq = _norm(query);
+  if (nq.isEmpty) return 0;
+  return segs.fold<int>(0, (a, s) => a + _countIn(s.text, nq));
+}
+
+/// Replaces every match in every subtitle and returns how many were replaced.
+int replaceAllText(List<SubtitleSegment> segs, String query, String repl) {
+  final nq = _norm(query);
+  if (nq.isEmpty) return 0;
+  var total = 0;
+  for (final s in segs) {
+    final n = _norm(s.text);
+    var i = n.indexOf(nq);
+    if (i < 0) continue;
+    final b = StringBuffer();
+    var from = 0;
+    while (i >= 0) {
+      total++;
+      b.write(s.text.substring(from, i));
+      b.write(repl);
+      from = i + nq.length;
+      i = n.indexOf(nq, from);
+    }
+    b.write(s.text.substring(from));
+    _apply(s, b.toString().replaceAll(RegExp(r'\s{2,}'), ' ').trim());
+  }
+  segs.removeWhere((s) => s.text.isEmpty);
+  return total;
+}
+
+void _apply(SubtitleSegment s, String text) {
+  s.text = text;
+  final parts = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (parts.length == s.words.length) {
+    for (var i = 0; i < parts.length; i++) {
+      s.words[i].text = parts[i];
+    }
+  } else {
+    rebuildWords(s);
+  }
 }
 
 # ===== lib/font_catalog.dart =====
@@ -1222,6 +1373,38 @@ class GroqEngine implements SpeechEngine {
 
   @override
   Future<void> release() async {}
+}
+
+# ===== lib/highlight_span.dart =====
+import 'package:flutter/material.dart';
+
+import 'word_display.dart';
+
+/// Removes the highlight markers from [text].
+String stripMarkers(String text) =>
+    text.replaceAll(kHlOpen, '').replaceAll(kHlClose, '');
+
+/// Builds the subtitle text, colouring the word between the markers.
+TextSpan buildSpan(String text, TextStyle base, Color highlight) {
+  if (!text.contains(kHlOpen)) return TextSpan(text: text, style: base);
+  final children = <TextSpan>[];
+  var i = 0;
+  while (i < text.length) {
+    final open = text.indexOf(kHlOpen, i);
+    if (open < 0) {
+      children.add(TextSpan(text: text.substring(i)));
+      break;
+    }
+    if (open > i) children.add(TextSpan(text: text.substring(i, open)));
+    final close = text.indexOf(kHlClose, open);
+    final end = close < 0 ? text.length : close;
+    children.add(TextSpan(
+      text: text.substring(open + 1, end),
+      style: TextStyle(color: highlight),
+    ));
+    i = close < 0 ? text.length : close + 1;
+  }
+  return TextSpan(style: base, children: children);
 }
 
 # ===== lib/home_body.dart =====
@@ -1481,6 +1664,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'highlight_span.dart';
 import 'sticker_item.dart';
 import 'subtitle_style.dart';
 
@@ -1507,15 +1691,19 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   final padV = fs * 0.25;
   final base = style.textStyle(fs);
 
-  TextPainter make(TextStyle st) {
+  TextPainter make(InlineSpan span) {
     return TextPainter(
-      text: TextSpan(text: text, style: st),
+      text: span,
       textDirection: TextDirection.rtl,
       textAlign: TextAlign.center,
     )..layout(maxWidth: size.width * 0.956 - padH * 2);
   }
 
-  final fill = make(base.copyWith(color: style.textColor));
+  final fill = make(buildSpan(
+    text,
+    base.copyWith(color: style.textColor),
+    style.highlightColor,
+  ));
   final w = fill.width + padH * 2;
   final h = fill.height + padV * 2;
   final left = (size.width - w) / 2;
@@ -1530,12 +1718,15 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   );
   final at = Offset(left + padH, top + padV);
   if (style.outline) {
-    make(base.copyWith(
-      foreground: Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = fs * 0.14
-        ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xFF000000),
+    make(TextSpan(
+      text: stripMarkers(text),
+      style: base.copyWith(
+        foreground: Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = fs * 0.14
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFF000000),
+      ),
     )).paint(canvas, at);
   }
   fill.paint(canvas, at);
@@ -1671,7 +1862,7 @@ import 'subtitle_style.dart';
 import 'word_display.dart';
 import 'word_mode.dart';
 
-/// What is on screen during [startMs, startMs + durationMs).
+/// What is on screen during [startMs, startMs + durationMs) of the output.
 class OverlaySlice {
   const OverlaySlice(this.startMs, this.durationMs, this.text, this.stickers);
 
@@ -1686,16 +1877,19 @@ class OverlaySlice {
       '${text ?? ''}|${stickers.map((s) => identityHashCode(s)).join(',')}';
 }
 
+/// Builds the overlay timeline for the video range [startMs, endMs). Times
+/// in the result start at zero, like the trimmed output video.
 List<OverlaySlice> buildTimeline({
   required List<SubtitleSegment> segments,
   required List<StickerItem> stickers,
   required SubtitleStyle style,
-  required int totalMs,
+  required int startMs,
+  required int endMs,
 }) {
-  final points = <int>{0, totalMs};
+  final points = <int>{startMs, endMs};
   void add(Duration d) {
     final ms = d.inMilliseconds;
-    if (ms > 0 && ms < totalMs) points.add(ms);
+    if (ms > startMs && ms < endMs) points.add(ms);
   }
 
   for (final s in segments) {
@@ -1719,7 +1913,7 @@ List<OverlaySlice> buildTimeline({
     final idx = segments.indexWhere((s) => t >= s.start && t < s.end);
     final seg = idx >= 0 ? segments[idx] : null;
     final next = OverlaySlice(
-      times[i],
+      times[i] - startMs,
       times[i + 1] - times[i],
       displayText(seg, t, style.wordMode),
       stickers.where((k) => k.visibleAt(t)).toList(),
@@ -1768,6 +1962,8 @@ class Pipeline extends ChangeNotifier {
   String? videoPath;
   String? projectId;
   String? projectName;
+  int trimStartMs = 0;
+  int? trimEndMs;
   String? wavPath;
   double audioSeconds = 0;
   int receivedBytes = 0;
@@ -1895,6 +2091,8 @@ extension PipelineSetup on Pipeline {
     stickers.clear();
     projectId = null;
     projectName = null;
+    trimStartMs = 0;
+    trimEndMs = null;
     wavPath = null;
     videoPath = file.path;
     begin(Phase.extracting);
@@ -1980,8 +2178,11 @@ import 'edit_dialog.dart';
 import 'export_dialog.dart';
 import 'export_job.dart';
 import 'export_picker.dart';
+import 'find_dialog.dart';
 import 'project_io.dart';
+import 'seek_bar.dart';
 import 'srt_share.dart';
+import 'trim_sheet.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
@@ -2038,6 +2239,14 @@ class _PlayerPageState extends State<PlayerPage> {
     final pos = await _vc.position;
     if (pos == null || !mounted) return;
     _pos.value = pos;
+    final trimEnd = widget.pipeline.trimEndMs;
+    if (trimEnd != null &&
+        pos.inMilliseconds >= trimEnd &&
+        _vc.value.isPlaying) {
+      await _vc.pause();
+      await _vc.seekTo(Duration(milliseconds: widget.pipeline.trimStartMs));
+      return;
+    }
     final idx = _segs.indexWhere((s) => pos >= s.start && pos < s.end);
     final playing = _vc.value.isPlaying;
     if (idx != _current || playing != _playing) {
@@ -2045,6 +2254,58 @@ class _PlayerPageState extends State<PlayerPage> {
         _current = idx;
         _playing = playing;
       });
+    }
+  }
+
+  Future<void> _togglePlay() async {
+    if (_playing) {
+      await _vc.pause();
+      return;
+    }
+    final p = widget.pipeline;
+    final ms = _pos.value.inMilliseconds;
+    final end = p.trimEndMs ?? _vc.value.duration.inMilliseconds;
+    if (ms < p.trimStartMs || ms >= end) {
+      await _vc.seekTo(Duration(milliseconds: p.trimStartMs));
+    }
+    await _vc.play();
+  }
+
+  Future<void> _openTrim() async {
+    await _vc.pause();
+    if (!mounted) return;
+    await showTrimSheet(
+      context,
+      pipeline: widget.pipeline,
+      total: _vc.value.duration,
+      current: () => _pos.value,
+      onSeek: _vc.seekTo,
+    );
+  }
+
+  Future<void> _openFind() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final n = await showFindDialog(context, _segs);
+    if (!mounted) return;
+    setState(() {});
+    if (n != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n مورد جایگزین شد.')),
+      );
+    }
+  }
+
+  void _onMenu(String v) {
+    switch (v) {
+      case 'trim':
+        _openTrim();
+      case 'find':
+        _openFind();
+      case 'save':
+        _saveProject();
+      case 'srt':
+        _shareSrt();
     }
   }
 
@@ -2066,7 +2327,11 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _shareSrt() async {
     try {
-      await shareSrt(_segs);
+      await shareSrt(
+        _segs,
+        startMs: widget.pipeline.trimStartMs,
+        endMs: widget.pipeline.trimEndMs,
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2088,7 +2353,8 @@ class _PlayerPageState extends State<PlayerPage> {
       stickers: p.stickers.items,
       style: p.style,
       size: _vc.value.size,
-      totalMs: _vc.value.duration.inMilliseconds,
+      startMs: p.trimStartMs,
+      endMs: p.trimEndMs ?? _vc.value.duration.inMilliseconds,
       quality: quality,
     );
     await showExportDialog(context, job);
@@ -2129,8 +2395,10 @@ class _PlayerPageState extends State<PlayerPage> {
             icon: const Icon(Icons.palette),
           ),
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'save' ? _saveProject() : _shareSrt(),
+            onSelected: _onMenu,
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
+              PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
               PopupMenuItem(value: 'srt', child: Text('ارسال زیرنویس (SRT)')),
             ],
@@ -2153,9 +2421,14 @@ class _PlayerPageState extends State<PlayerPage> {
                         if (cur != null) _edit(cur);
                       },
                     ),
+                    SeekBar(
+                      position: _pos,
+                      total: _vc.value.duration,
+                      onSeek: _vc.seekTo,
+                    ),
                     IconButton(
                       iconSize: 40,
-                      onPressed: () => _playing ? _vc.pause() : _vc.play(),
+                      onPressed: _togglePlay,
                       icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
                     ),
                     const Divider(height: 1),
@@ -2292,6 +2565,7 @@ Future<void> saveProject(Pipeline p) async {
     'segments': segmentsToJson(p.segments),
     'stickers': stickersToJson(items),
     'style': styleToJson(p.style),
+    'trim': {'s': p.trimStartMs, 'e': p.trimEndMs},
   };
   await File('${dir.path}/project.json').writeAsString(json.encode(data));
 }
@@ -2309,6 +2583,9 @@ Future<void> loadProject(Pipeline p, String id) async {
   p.projectName = m['name'] as String?;
   p.videoPath = video;
   p.wavPath = null;
+  final trim = m['trim'] as Map<String, dynamic>?;
+  p.trimStartMs = (trim?['s'] as num?)?.toInt() ?? 0;
+  p.trimEndMs = (trim?['e'] as num?)?.toInt();
   p.segments
     ..clear()
     ..addAll(segmentsFromJson(m['segments']));
@@ -2415,6 +2692,7 @@ Map<String, dynamic> styleToJson(SubtitleStyle s) {
     'outline': s.outline,
     'bottom': s.bottomFraction,
     'mode': s.wordMode.name,
+    'hl': s.highlightColor.toARGB32(),
   };
 }
 
@@ -2428,6 +2706,7 @@ void applyStyleJson(SubtitleStyle s, Object? raw) {
   s.bold = m['bold'] as bool? ?? s.bold;
   s.outline = m['outline'] as bool? ?? s.outline;
   s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
+  s.highlightColor = Color((m['hl'] as int?) ?? s.highlightColor.toARGB32());
   s.wordMode = WordMode.values.firstWhere(
     (e) => e.name == m['mode'],
     orElse: () => WordMode.full,
@@ -2595,6 +2874,67 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 }
 
+# ===== lib/seek_bar.dart =====
+import 'package:flutter/material.dart';
+
+import 'segment_list.dart' show shortTime;
+
+/// A time slider under the video.
+class SeekBar extends StatefulWidget {
+  const SeekBar({
+    super.key,
+    required this.position,
+    required this.total,
+    required this.onSeek,
+  });
+
+  final ValueNotifier<Duration> position;
+  final Duration total;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends State<SeekBar> {
+  double? _drag;
+
+  @override
+  Widget build(BuildContext context) {
+    final max = widget.total.inMilliseconds.toDouble();
+    return ValueListenableBuilder<Duration>(
+      valueListenable: widget.position,
+      builder: (context, pos, _) {
+        final value =
+            (_drag ?? pos.inMilliseconds.toDouble()).clamp(0.0, max).toDouble();
+        return Row(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(shortTime(Duration(milliseconds: value.round()))),
+            ),
+            Expanded(
+              child: Slider(
+                value: value,
+                max: max,
+                onChanged: (v) => setState(() => _drag = v),
+                onChangeEnd: (v) {
+                  widget.onSeek(Duration(milliseconds: v.round()));
+                  setState(() => _drag = null);
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(shortTime(widget.total)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 # ===== lib/segment_list.dart =====
 import 'package:flutter/material.dart';
 
@@ -2702,6 +3042,8 @@ List<SubtitleSegment> _splitByChars(SubtitleSegment s) {
 }
 
 # ===== lib/srt.dart =====
+import 'dart:math' as math;
+
 import 'models.dart';
 
 String srtTime(Duration d) {
@@ -2710,17 +3052,31 @@ String srtTime(Duration d) {
   return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)},$ms';
 }
 
-String buildSrt(List<SubtitleSegment> segments) {
-  final sorted = [...segments]..sort((a, b) => a.start.compareTo(b.start));
-  final b = StringBuffer();
-  for (var i = 0; i < sorted.length; i++) {
-    final s = sorted[i];
-    b.writeln(i + 1);
-    b.writeln('${srtTime(s.start)} --> ${srtTime(s.end)}');
-    b.writeln(s.text);
-    b.writeln();
+/// Builds an SRT file. Only the part between [startMs] and [endMs] is kept
+/// and times are shifted so the first kept moment is zero.
+String buildSrt(List<SubtitleSegment> segments, {int startMs = 0, int? endMs}) {
+  final end = endMs ?? (1 << 40);
+  final items = <(Duration, Duration, String)>[];
+  for (final s in segments) {
+    final a = s.start.inMilliseconds;
+    final b = s.end.inMilliseconds;
+    if (b <= startMs || a >= end) continue;
+    items.add((
+      Duration(milliseconds: math.max(a, startMs) - startMs),
+      Duration(milliseconds: math.min(b, end) - startMs),
+      s.text,
+    ));
   }
-  return b.toString();
+  items.sort((x, y) => x.$1.compareTo(y.$1));
+
+  final out = StringBuffer();
+  for (var i = 0; i < items.length; i++) {
+    out.writeln(i + 1);
+    out.writeln('${srtTime(items[i].$1)} --> ${srtTime(items[i].$2)}');
+    out.writeln(items[i].$3);
+    out.writeln();
+  }
+  return out.toString();
 }
 
 # ===== lib/srt_share.dart =====
@@ -2733,10 +3089,14 @@ import 'models.dart';
 import 'srt.dart';
 
 /// Writes the subtitles as an .srt file and opens the system share sheet.
-Future<void> shareSrt(List<SubtitleSegment> segments) async {
+Future<void> shareSrt(
+  List<SubtitleSegment> segments, {
+  int startMs = 0,
+  int? endMs,
+}) async {
   final dir = await getTemporaryDirectory();
   final path = '${dir.path}/videosub_subtitles.srt';
-  await File(path).writeAsString(buildSrt(segments));
+  await File(path).writeAsString(buildSrt(segments, startMs: startMs, endMs: endMs));
   await SharePlus.instance.share(
     ShareParams(
       files: [XFile(path, mimeType: 'application/x-subrip')],
@@ -3181,8 +3541,10 @@ class _StyleSheet extends StatelessWidget {
               segments: const [
                 ButtonSegment(value: WordMode.full, label: Text('کامل')),
                 ButtonSegment(value: WordMode.single, label: Text('تک‌کلمه')),
+                ButtonSegment(value: WordMode.highlight, label: Text('هایلایت')),
                 ButtonSegment(value: WordMode.build, label: Text('تدریجی')),
               ],
+              showSelectedIcon: false,
               selected: {style.wordMode},
               onSelectionChanged: (s) =>
                   style.update(() => style.wordMode = s.first),
@@ -3218,6 +3580,13 @@ class _StyleSheet extends StatelessWidget {
             ColorSwatches(
               selected: style.textColor,
               onPick: (c) => style.update(() => style.textColor = c),
+            ),
+            const SizedBox(height: 12),
+            const Text('رنگ هایلایت'),
+            const SizedBox(height: 8),
+            ColorSwatches(
+              selected: style.highlightColor,
+              onPick: (c) => style.update(() => style.highlightColor = c),
             ),
             const SizedBox(height: 12),
             const Text('رنگ پس‌زمینه'),
@@ -3305,6 +3674,7 @@ class SubtitleStyle extends ChangeNotifier {
   bool bold = false;
   bool outline = false;
   WordMode wordMode = WordMode.full;
+  Color highlightColor = const Color(0xFFFFEB3B);
   double bottomFraction = 0.06;
 
   void update(VoidCallback change) {
@@ -3326,6 +3696,7 @@ class SubtitleStyle extends ChangeNotifier {
 # ===== lib/subtitle_text.dart =====
 import 'package:flutter/material.dart';
 
+import 'highlight_span.dart';
 import 'subtitle_style.dart';
 
 /// One subtitle line drawn with the chosen style.
@@ -3344,15 +3715,18 @@ class SubtitleText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = style.textStyle(fontSize);
-    Widget label = Text(
-      text,
+    Widget label = Text.rich(
+      buildSpan(
+        text,
+        base.copyWith(color: style.textColor),
+        style.highlightColor,
+      ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.rtl,
-      style: base.copyWith(color: style.textColor),
     );
     if (style.outline) {
       final stroke = Text(
-        text,
+        stripMarkers(text),
         textAlign: TextAlign.center,
         textDirection: TextDirection.rtl,
         style: base.copyWith(
@@ -3419,6 +3793,133 @@ class TimeStepper extends StatelessWidget {
   }
 }
 
+# ===== lib/trim_sheet.dart =====
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import 'pipeline.dart';
+import 'segment_list.dart' show shortTime;
+
+Future<void> showTrimSheet(
+  BuildContext context, {
+  required Pipeline pipeline,
+  required Duration total,
+  required Duration Function() current,
+  required ValueChanged<Duration> onSeek,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => _TrimSheet(
+      pipeline: pipeline,
+      total: total,
+      current: current,
+      onSeek: onSeek,
+    ),
+  );
+}
+
+class _TrimSheet extends StatefulWidget {
+  const _TrimSheet({
+    required this.pipeline,
+    required this.total,
+    required this.current,
+    required this.onSeek,
+  });
+
+  final Pipeline pipeline;
+  final Duration total;
+  final Duration Function() current;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<_TrimSheet> createState() => _TrimSheetState();
+}
+
+class _TrimSheetState extends State<_TrimSheet> {
+  late final double _max = widget.total.inMilliseconds.toDouble();
+  late RangeValues _range;
+
+  double _c(double v) => v.clamp(0.0, _max).toDouble();
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.pipeline;
+    _range = RangeValues(
+      _c(p.trimStartMs.toDouble()),
+      _c(p.trimEndMs?.toDouble() ?? _max),
+    );
+  }
+
+  void _apply(RangeValues v) {
+    final p = widget.pipeline;
+    setState(() => _range = v);
+    p.trimStartMs = v.start.round();
+    p.trimEndMs = v.end.round() >= _max.round() ? null : v.end.round();
+    p.refresh();
+  }
+
+  void _setStart() {
+    final cur = widget.current().inMilliseconds.toDouble();
+    final upper = math.max(0.0, _range.end - 500);
+    _apply(RangeValues(cur.clamp(0.0, upper).toDouble(), _range.end));
+  }
+
+  void _setEnd() {
+    final cur = widget.current().inMilliseconds.toDouble();
+    final lower = math.min(_max, _range.start + 500);
+    _apply(RangeValues(_range.start, cur.clamp(lower, _max).toDouble()));
+  }
+
+  Duration _d(double ms) => Duration(milliseconds: ms.round());
+
+  @override
+  Widget build(BuildContext context) {
+    final len = _d(_range.end - _range.start);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('برش ویدیو (فایل اصلی دست‌نخورده می‌ماند)'),
+            RangeSlider(
+              values: _range,
+              max: _max,
+              onChanged: _apply,
+              onChangeEnd: (v) => widget.onSeek(_d(v.start)),
+            ),
+            Text(
+              'از ${shortTime(_d(_range.start))} تا ${shortTime(_d(_range.end))}'
+              ' | طول: ${shortTime(len)}',
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilledButton.tonal(
+                  onPressed: _setStart,
+                  child: const Text('شروع از موقعیت فعلی'),
+                ),
+                FilledButton.tonal(
+                  onPressed: _setEnd,
+                  child: const Text('پایان در موقعیت فعلی'),
+                ),
+                TextButton(
+                  onPressed: () => _apply(RangeValues(0, _max)),
+                  child: const Text('بدون برش'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 # ===== lib/video_exporter.dart =====
 import 'dart:async';
 
@@ -3445,6 +3946,7 @@ Future<bool> burnOverlay({
   required int width,
   required int height,
   required int totalMs,
+  required int startMs,
   required int bitrate,
   required int mpegQ,
   required bool tryHardware,
@@ -3465,7 +3967,7 @@ Future<bool> burnOverlay({
 
   var lastTail = '';
   for (final enc in encoders.skip(tryHardware ? 0 : 1)) {
-    final cmd = '-y -i "$videoPath" -f concat -safe 0 -i "$listPath" '
+    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} -i "$videoPath" -f concat -safe 0 -i "$listPath" '
         '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
         '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
     final done = Completer<bool>();
@@ -3694,6 +4196,10 @@ class WhisperEngine implements SpeechEngine {
 import 'models.dart';
 import 'word_mode.dart';
 
+/// Markers that [displayText] puts around the highlighted word.
+const String kHlOpen = '\uE000';
+const String kHlClose = '\uE001';
+
 /// Spreads word timings evenly over the segment, in proportion to length.
 void rebuildWords(SubtitleSegment s) {
   final parts =
@@ -3723,11 +4229,21 @@ String? displayText(SubtitleSegment? s, Duration pos, WordMode mode) {
   for (var i = 0; i < s.words.length; i++) {
     if (s.words[i].start <= pos) last = i;
   }
+  if (mode == WordMode.highlight) return _highlighted(s.words, last);
   if (last < 0) return null;
   if (mode == WordMode.single) return s.words[last].text;
   return s.words.take(last + 1).map((w) => w.text).join(' ');
 }
 
+String _highlighted(List<WordTiming> words, int current) {
+  final parts = <String>[];
+  for (var i = 0; i < words.length; i++) {
+    final w = words[i].text;
+    parts.add(i == current ? '$kHlOpen$w$kHlClose' : w);
+  }
+  return parts.join(' ');
+}
+
 # ===== lib/word_mode.dart =====
 /// How the words of a subtitle appear on screen.
-enum WordMode { full, single, build }
+enum WordMode { full, single, build, highlight }

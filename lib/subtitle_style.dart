@@ -13,6 +13,7 @@ class SubtitleStyle extends ChangeNotifier {
   bool bold = false;
   bool outline = false;
   WordMode wordMode = WordMode.full;
+  Color highlightColor = const Color(0xFFFFEB3B);
   double bottomFraction = 0.06;
 
   void update(VoidCallback change) {

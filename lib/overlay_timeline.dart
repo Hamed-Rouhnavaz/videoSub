@@ -4,7 +4,7 @@ import 'subtitle_style.dart';
 import 'word_display.dart';
 import 'word_mode.dart';
 
-/// What is on screen during [startMs, startMs + durationMs).
+/// What is on screen during [startMs, startMs + durationMs) of the output.
 class OverlaySlice {
   const OverlaySlice(this.startMs, this.durationMs, this.text, this.stickers);
 
@@ -19,16 +19,19 @@ class OverlaySlice {
       '${text ?? ''}|${stickers.map((s) => identityHashCode(s)).join(',')}';
 }
 
+/// Builds the overlay timeline for the video range [startMs, endMs). Times
+/// in the result start at zero, like the trimmed output video.
 List<OverlaySlice> buildTimeline({
   required List<SubtitleSegment> segments,
   required List<StickerItem> stickers,
   required SubtitleStyle style,
-  required int totalMs,
+  required int startMs,
+  required int endMs,
 }) {
-  final points = <int>{0, totalMs};
+  final points = <int>{startMs, endMs};
   void add(Duration d) {
     final ms = d.inMilliseconds;
-    if (ms > 0 && ms < totalMs) points.add(ms);
+    if (ms > startMs && ms < endMs) points.add(ms);
   }
 
   for (final s in segments) {
@@ -52,7 +55,7 @@ List<OverlaySlice> buildTimeline({
     final idx = segments.indexWhere((s) => t >= s.start && t < s.end);
     final seg = idx >= 0 ? segments[idx] : null;
     final next = OverlaySlice(
-      times[i],
+      times[i] - startMs,
       times[i + 1] - times[i],
       displayText(seg, t, style.wordMode),
       stickers.where((k) => k.visibleAt(t)).toList(),

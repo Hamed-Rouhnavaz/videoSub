@@ -8,8 +8,11 @@ import 'edit_dialog.dart';
 import 'export_dialog.dart';
 import 'export_job.dart';
 import 'export_picker.dart';
+import 'find_dialog.dart';
 import 'project_io.dart';
+import 'seek_bar.dart';
 import 'srt_share.dart';
+import 'trim_sheet.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
@@ -66,6 +69,14 @@ class _PlayerPageState extends State<PlayerPage> {
     final pos = await _vc.position;
     if (pos == null || !mounted) return;
     _pos.value = pos;
+    final trimEnd = widget.pipeline.trimEndMs;
+    if (trimEnd != null &&
+        pos.inMilliseconds >= trimEnd &&
+        _vc.value.isPlaying) {
+      await _vc.pause();
+      await _vc.seekTo(Duration(milliseconds: widget.pipeline.trimStartMs));
+      return;
+    }
     final idx = _segs.indexWhere((s) => pos >= s.start && pos < s.end);
     final playing = _vc.value.isPlaying;
     if (idx != _current || playing != _playing) {
@@ -73,6 +84,58 @@ class _PlayerPageState extends State<PlayerPage> {
         _current = idx;
         _playing = playing;
       });
+    }
+  }
+
+  Future<void> _togglePlay() async {
+    if (_playing) {
+      await _vc.pause();
+      return;
+    }
+    final p = widget.pipeline;
+    final ms = _pos.value.inMilliseconds;
+    final end = p.trimEndMs ?? _vc.value.duration.inMilliseconds;
+    if (ms < p.trimStartMs || ms >= end) {
+      await _vc.seekTo(Duration(milliseconds: p.trimStartMs));
+    }
+    await _vc.play();
+  }
+
+  Future<void> _openTrim() async {
+    await _vc.pause();
+    if (!mounted) return;
+    await showTrimSheet(
+      context,
+      pipeline: widget.pipeline,
+      total: _vc.value.duration,
+      current: () => _pos.value,
+      onSeek: _vc.seekTo,
+    );
+  }
+
+  Future<void> _openFind() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final n = await showFindDialog(context, _segs);
+    if (!mounted) return;
+    setState(() {});
+    if (n != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n مورد جایگزین شد.')),
+      );
+    }
+  }
+
+  void _onMenu(String v) {
+    switch (v) {
+      case 'trim':
+        _openTrim();
+      case 'find':
+        _openFind();
+      case 'save':
+        _saveProject();
+      case 'srt':
+        _shareSrt();
     }
   }
 
@@ -94,7 +157,11 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _shareSrt() async {
     try {
-      await shareSrt(_segs);
+      await shareSrt(
+        _segs,
+        startMs: widget.pipeline.trimStartMs,
+        endMs: widget.pipeline.trimEndMs,
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -116,7 +183,8 @@ class _PlayerPageState extends State<PlayerPage> {
       stickers: p.stickers.items,
       style: p.style,
       size: _vc.value.size,
-      totalMs: _vc.value.duration.inMilliseconds,
+      startMs: p.trimStartMs,
+      endMs: p.trimEndMs ?? _vc.value.duration.inMilliseconds,
       quality: quality,
     );
     await showExportDialog(context, job);
@@ -157,8 +225,10 @@ class _PlayerPageState extends State<PlayerPage> {
             icon: const Icon(Icons.palette),
           ),
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'save' ? _saveProject() : _shareSrt(),
+            onSelected: _onMenu,
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
+              PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
               PopupMenuItem(value: 'srt', child: Text('ارسال زیرنویس (SRT)')),
             ],
@@ -181,9 +251,14 @@ class _PlayerPageState extends State<PlayerPage> {
                         if (cur != null) _edit(cur);
                       },
                     ),
+                    SeekBar(
+                      position: _pos,
+                      total: _vc.value.duration,
+                      onSeek: _vc.seekTo,
+                    ),
                     IconButton(
                       iconSize: 40,
-                      onPressed: () => _playing ? _vc.pause() : _vc.play(),
+                      onPressed: _togglePlay,
                       icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
                     ),
                     const Divider(height: 1),

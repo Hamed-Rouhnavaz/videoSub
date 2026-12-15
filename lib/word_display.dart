@@ -1,6 +1,10 @@
 import 'models.dart';
 import 'word_mode.dart';
 
+/// Markers that [displayText] puts around the highlighted word.
+const String kHlOpen = '\uE000';
+const String kHlClose = '\uE001';
+
 /// Spreads word timings evenly over the segment, in proportion to length.
 void rebuildWords(SubtitleSegment s) {
   final parts =
@@ -30,7 +34,17 @@ String? displayText(SubtitleSegment? s, Duration pos, WordMode mode) {
   for (var i = 0; i < s.words.length; i++) {
     if (s.words[i].start <= pos) last = i;
   }
+  if (mode == WordMode.highlight) return _highlighted(s.words, last);
   if (last < 0) return null;
   if (mode == WordMode.single) return s.words[last].text;
   return s.words.take(last + 1).map((w) => w.text).join(' ');
+}
+
+String _highlighted(List<WordTiming> words, int current) {
+  final parts = <String>[];
+  for (var i = 0; i < words.length; i++) {
+    final w = words[i].text;
+    parts.add(i == current ? '$kHlOpen$w$kHlClose' : w);
+  }
+  return parts.join(' ');
 }
