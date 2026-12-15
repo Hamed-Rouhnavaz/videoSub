@@ -13,16 +13,27 @@ Future<void> showExportDialog(BuildContext context, ExportJob job) {
         canPop: !job.running,
         child: AlertDialog(
           title: const Text('خروجی ویدیو'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ProgressPanel(value: job.progress),
-              const SizedBox(height: 12),
-              Text(job.status),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ProgressPanel(value: job.progress),
+                const SizedBox(height: 12),
+                Text(job.status),
+                if (job.info.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(job.info, style: const TextStyle(fontSize: 12)),
+                ],
+              ],
+            ),
           ),
           actions: [
+            if (job.running)
+              TextButton(
+                onPressed: job.cancelled ? null : job.cancel,
+                child: const Text('لغو'),
+              ),
             TextButton(
               onPressed:
                   job.running ? null : () => Navigator.of(dialogContext).pop(),

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,11 +17,19 @@ import 'video_exporter.dart';
 class ExportJob extends ChangeNotifier {
   double progress = 0;
   String status = 'در حال آماده‌سازی...';
+  String info = '';
   bool running = true;
+  bool cancelled = false;
 
   void _set(String text, double p) {
     status = text;
     progress = p;
+    notifyListeners();
+  }
+
+  void cancel() {
+    cancelled = true;
+    FFmpegKit.cancel();
     notifyListeners();
   }
 
@@ -33,7 +42,7 @@ class ExportJob extends ChangeNotifier {
     required int totalMs,
   }) async {
     try {
-      final f = math.min(1.0, 1080 / math.max(size.width, size.height));
+      final f = math.min(1.0, 1280 / math.max(size.width, size.height));
       final ow = (size.width * f / 2).round() * 2;
       final oh = (size.height * f / 2).round() * 2;
       final tmp = await getTemporaryDirectory();
@@ -54,7 +63,10 @@ class ExportJob extends ChangeNotifier {
         style: style,
         size: Size(ow.toDouble(), oh.toDouble()),
         dir: dir,
-        onProgress: (v) => _set(layers, v * 0.4),
+        onProgress: (v) {
+          if (cancelled) throw const EngineException('لغو شد.');
+          _set(layers, v * 0.4);
+        },
       );
 
       _set(video, 0.4);
@@ -66,13 +78,19 @@ class ExportJob extends ChangeNotifier {
         height: oh,
         totalMs: totalMs,
         bitrate: (ow * oh * 2).clamp(1500000, 10000000).toInt(),
+        isCancelled: () => cancelled,
         onProgress: (v) => _set(video, 0.4 + v * 0.55),
+        onInfo: (t) {
+          info = t;
+          notifyListeners();
+        },
       );
 
       _set('در حال ذخیره در گالری...', 0.97);
       await Gal.putVideo(out);
       await File(out).delete();
       Directory(dir).deleteSync(recursive: true);
+      info = '';
       _set('تمام شد. ویدیو در گالری گوشی ذخیره شد.', 1);
     } on EngineException catch (e) {
       _set(e.toString(), 0);

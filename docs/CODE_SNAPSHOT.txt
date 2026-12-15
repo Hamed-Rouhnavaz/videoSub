@@ -789,16 +789,27 @@ Future<void> showExportDialog(BuildContext context, ExportJob job) {
         canPop: !job.running,
         child: AlertDialog(
           title: const Text('خروجی ویدیو'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ProgressPanel(value: job.progress),
-              const SizedBox(height: 12),
-              Text(job.status),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ProgressPanel(value: job.progress),
+                const SizedBox(height: 12),
+                Text(job.status),
+                if (job.info.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(job.info, style: const TextStyle(fontSize: 12)),
+                ],
+              ],
+            ),
           ),
           actions: [
+            if (job.running)
+              TextButton(
+                onPressed: job.cancelled ? null : job.cancel,
+                child: const Text('لغو'),
+              ),
             TextButton(
               onPressed:
                   job.running ? null : () => Navigator.of(dialogContext).pop(),
@@ -816,6 +827,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
@@ -830,11 +842,19 @@ import 'video_exporter.dart';
 class ExportJob extends ChangeNotifier {
   double progress = 0;
   String status = 'در حال آماده‌سازی...';
+  String info = '';
   bool running = true;
+  bool cancelled = false;
 
   void _set(String text, double p) {
     status = text;
     progress = p;
+    notifyListeners();
+  }
+
+  void cancel() {
+    cancelled = true;
+    FFmpegKit.cancel();
     notifyListeners();
   }
 
@@ -847,7 +867,7 @@ class ExportJob extends ChangeNotifier {
     required int totalMs,
   }) async {
     try {
-      final f = math.min(1.0, 1080 / math.max(size.width, size.height));
+      final f = math.min(1.0, 1280 / math.max(size.width, size.height));
       final ow = (size.width * f / 2).round() * 2;
       final oh = (size.height * f / 2).round() * 2;
       final tmp = await getTemporaryDirectory();
@@ -868,7 +888,10 @@ class ExportJob extends ChangeNotifier {
         style: style,
         size: Size(ow.toDouble(), oh.toDouble()),
         dir: dir,
-        onProgress: (v) => _set(layers, v * 0.4),
+        onProgress: (v) {
+          if (cancelled) throw const EngineException('لغو شد.');
+          _set(layers, v * 0.4);
+        },
       );
 
       _set(video, 0.4);
@@ -880,13 +903,19 @@ class ExportJob extends ChangeNotifier {
         height: oh,
         totalMs: totalMs,
         bitrate: (ow * oh * 2).clamp(1500000, 10000000).toInt(),
+        isCancelled: () => cancelled,
         onProgress: (v) => _set(video, 0.4 + v * 0.55),
+        onInfo: (t) {
+          info = t;
+          notifyListeners();
+        },
       );
 
       _set('در حال ذخیره در گالری...', 0.97);
       await Gal.putVideo(out);
       await File(out).delete();
       Directory(dir).deleteSync(recursive: true);
+      info = '';
       _set('تمام شد. ویدیو در گالری گوشی ذخیره شد.', 1);
     } on EngineException catch (e) {
       _set(e.toString(), 0);
@@ -2847,8 +2876,17 @@ import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 
 import 'models.dart';
 
+class _Encoder {
+  const _Encoder(this.label, this.args, this.stallSeconds);
+
+  final String label;
+  final String args;
+  final int stallSeconds;
+}
+
 /// Burns the overlay frames into the video with FFmpeg. Tries the phone's
-/// hardware H.264 encoder first and falls back to MPEG-4.
+/// hardware H.264 encoder first; if it fails or stops answering, falls back
+/// to the software MPEG-4 encoder.
 Future<void> burnOverlay({
   required String videoPath,
   required String listPath,
@@ -2857,41 +2895,72 @@ Future<void> burnOverlay({
   required int height,
   required int totalMs,
   required int bitrate,
+  required bool Function() isCancelled,
   required void Function(double) onProgress,
+  required void Function(String) onInfo,
 }) async {
   final filter = '[0:v]scale=$width:$height[b];'
-      '[b][1:v]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[v]';
+      '[b][1:v]overlay=0:0:eof_action=pass[v]';
   final encoders = [
-    '-c:v h264_mediacodec -b:v $bitrate',
-    '-c:v mpeg4 -q:v 3',
+    _Encoder(
+      'سخت‌افزاری',
+      '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12',
+      40,
+    ),
+    const _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v 4 -pix_fmt yuv420p', 120),
   ];
-  var lastLog = '';
+
+  var lastTail = '';
   for (final enc in encoders) {
     final cmd = '-y -i "$videoPath" -f concat -safe 0 -i "$listPath" '
-        '-filter_complex "$filter" -map "[v]" -map 0:a? $enc '
+        '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
         '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
     final done = Completer<bool>();
+    final tail = <String>[];
+    var lastTick = DateTime.now();
+    var stalled = false;
+    onInfo('انکودر ${enc.label}: در حال شروع...');
+
     FFmpegKit.executeAsync(
       cmd,
       (session) async {
         final code = await session.getReturnCode();
-        final ok = ReturnCode.isSuccess(code);
-        if (!ok) lastLog = await session.getOutput() ?? '';
-        done.complete(ok);
+        if (!done.isCompleted) done.complete(ReturnCode.isSuccess(code));
       },
-      null,
+      (log) {
+        tail.add(log.getMessage());
+        if (tail.length > 6) tail.removeAt(0);
+      },
       (stats) {
+        lastTick = DateTime.now();
         final t = stats.getTime();
         if (totalMs > 0 && t > 0) {
           onProgress((t / totalMs).clamp(0.0, 1.0).toDouble());
         }
+        final speed = stats.getSpeed().toStringAsFixed(2);
+        onInfo('انکودر ${enc.label}\n'
+            'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر');
       },
     );
-    if (await done.future) return;
+
+    final watchdog = Timer.periodic(const Duration(seconds: 5), (_) {
+      final idle = DateTime.now().difference(lastTick).inSeconds;
+      if (idle > enc.stallSeconds && !stalled && !done.isCompleted) {
+        stalled = true;
+        onInfo('انکودر ${enc.label} پاسخ نمی‌دهد؛ انکودر بعدی امتحان می‌شود...');
+        FFmpegKit.cancel();
+        Future<void>.delayed(const Duration(seconds: 5), () {
+          if (!done.isCompleted) done.complete(false);
+        });
+      }
+    });
+    final ok = await done.future;
+    watchdog.cancel();
+    if (ok) return;
+    lastTail = tail.join('\n');
+    if (isCancelled()) throw const EngineException('لغو شد.');
   }
-  final tail =
-      lastLog.length > 600 ? lastLog.substring(lastLog.length - 600) : lastLog;
-  throw EngineException('ساخت ویدیو ناموفق بود.\n$tail');
+  throw EngineException('ساخت ویدیو ناموفق بود.\n$lastTail');
 }
 
 # ===== lib/video_with_subtitles.dart =====

@@ -5,8 +5,17 @@ import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 
 import 'models.dart';
 
+class _Encoder {
+  const _Encoder(this.label, this.args, this.stallSeconds);
+
+  final String label;
+  final String args;
+  final int stallSeconds;
+}
+
 /// Burns the overlay frames into the video with FFmpeg. Tries the phone's
-/// hardware H.264 encoder first and falls back to MPEG-4.
+/// hardware H.264 encoder first; if it fails or stops answering, falls back
+/// to the software MPEG-4 encoder.
 Future<void> burnOverlay({
   required String videoPath,
   required String listPath,
@@ -15,39 +24,70 @@ Future<void> burnOverlay({
   required int height,
   required int totalMs,
   required int bitrate,
+  required bool Function() isCancelled,
   required void Function(double) onProgress,
+  required void Function(String) onInfo,
 }) async {
   final filter = '[0:v]scale=$width:$height[b];'
-      '[b][1:v]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[v]';
+      '[b][1:v]overlay=0:0:eof_action=pass[v]';
   final encoders = [
-    '-c:v h264_mediacodec -b:v $bitrate',
-    '-c:v mpeg4 -q:v 3',
+    _Encoder(
+      'سخت‌افزاری',
+      '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12',
+      40,
+    ),
+    const _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v 4 -pix_fmt yuv420p', 120),
   ];
-  var lastLog = '';
+
+  var lastTail = '';
   for (final enc in encoders) {
     final cmd = '-y -i "$videoPath" -f concat -safe 0 -i "$listPath" '
-        '-filter_complex "$filter" -map "[v]" -map 0:a? $enc '
+        '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
         '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
     final done = Completer<bool>();
+    final tail = <String>[];
+    var lastTick = DateTime.now();
+    var stalled = false;
+    onInfo('انکودر ${enc.label}: در حال شروع...');
+
     FFmpegKit.executeAsync(
       cmd,
       (session) async {
         final code = await session.getReturnCode();
-        final ok = ReturnCode.isSuccess(code);
-        if (!ok) lastLog = await session.getOutput() ?? '';
-        done.complete(ok);
+        if (!done.isCompleted) done.complete(ReturnCode.isSuccess(code));
       },
-      null,
+      (log) {
+        tail.add(log.getMessage());
+        if (tail.length > 6) tail.removeAt(0);
+      },
       (stats) {
+        lastTick = DateTime.now();
         final t = stats.getTime();
         if (totalMs > 0 && t > 0) {
           onProgress((t / totalMs).clamp(0.0, 1.0).toDouble());
         }
+        final speed = stats.getSpeed().toStringAsFixed(2);
+        onInfo('انکودر ${enc.label}\n'
+            'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر');
       },
     );
-    if (await done.future) return;
+
+    final watchdog = Timer.periodic(const Duration(seconds: 5), (_) {
+      final idle = DateTime.now().difference(lastTick).inSeconds;
+      if (idle > enc.stallSeconds && !stalled && !done.isCompleted) {
+        stalled = true;
+        onInfo('انکودر ${enc.label} پاسخ نمی‌دهد؛ انکودر بعدی امتحان می‌شود...');
+        FFmpegKit.cancel();
+        Future<void>.delayed(const Duration(seconds: 5), () {
+          if (!done.isCompleted) done.complete(false);
+        });
+      }
+    });
+    final ok = await done.future;
+    watchdog.cancel();
+    if (ok) return;
+    lastTail = tail.join('\n');
+    if (isCancelled()) throw const EngineException('لغو شد.');
   }
-  final tail =
-      lastLog.length > 600 ? lastLog.substring(lastLog.length - 600) : lastLog;
-  throw EngineException('ساخت ویدیو ناموفق بود.\n$tail');
+  throw EngineException('ساخت ویدیو ناموفق بود.\n$lastTail');
 }
