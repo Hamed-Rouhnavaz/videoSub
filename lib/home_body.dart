@@ -13,11 +13,13 @@ class HomeBody extends StatelessWidget {
     required this.p,
     required this.url,
     required this.onOpenPlayer,
+    required this.onOpenProjects,
   });
 
   final Pipeline p;
   final TextEditingController url;
   final VoidCallback onOpenPlayer;
+  final VoidCallback onOpenProjects;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +55,12 @@ class HomeBody extends StatelessWidget {
             onPressed: canPlay ? onOpenPlayer : null,
             icon: const Icon(Icons.play_circle),
             label: const Text('۳. مشاهده و ویرایش روی ویدیو'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: p.busy ? null : onOpenProjects,
+            icon: const Icon(Icons.folder_open),
+            label: const Text('پروژه‌های ذخیره‌شده'),
           ),
           const SizedBox(height: 16),
           if (p.busy) ProgressPanel(value: p.barValue),

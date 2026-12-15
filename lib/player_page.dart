@@ -7,6 +7,8 @@ import 'package:video_player/video_player.dart';
 import 'edit_dialog.dart';
 import 'export_dialog.dart';
 import 'export_job.dart';
+import 'project_io.dart';
+import 'srt_share.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
@@ -51,6 +53,9 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    if (widget.pipeline.projectId != null) {
+      saveProject(widget.pipeline).catchError((Object _) {});
+    }
     _pos.dispose();
     _vc.dispose();
     super.dispose();
@@ -67,6 +72,33 @@ class _PlayerPageState extends State<PlayerPage> {
         _current = idx;
         _playing = playing;
       });
+    }
+  }
+
+  Future<void> _saveProject() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('در حال ذخیره‌ی پروژه...')),
+    );
+    try {
+      await saveProject(widget.pipeline);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(const SnackBar(content: Text('پروژه ذخیره شد.')));
+    } catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text('خطا در ذخیره: $e')));
+    }
+  }
+
+  Future<void> _shareSrt() async {
+    try {
+      await shareSrt(_segs);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا در ارسال: $e')),
+      );
     }
   }
 
@@ -119,6 +151,13 @@ class _PlayerPageState extends State<PlayerPage> {
           IconButton(
             onPressed: _openStyle,
             icon: const Icon(Icons.palette),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) => v == 'save' ? _saveProject() : _shareSrt(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
+              PopupMenuItem(value: 'srt', child: Text('ارسال زیرنویس (SRT)')),
+            ],
           ),
         ],
       ),

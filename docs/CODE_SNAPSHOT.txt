@@ -43,6 +43,7 @@ dependencies:
   http: ^1.7.0
   shared_preferences: ^2.5.6
   gal: ^3.0.1
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -1166,11 +1167,13 @@ class HomeBody extends StatelessWidget {
     required this.p,
     required this.url,
     required this.onOpenPlayer,
+    required this.onOpenProjects,
   });
 
   final Pipeline p;
   final TextEditingController url;
   final VoidCallback onOpenPlayer;
+  final VoidCallback onOpenProjects;
 
   @override
   Widget build(BuildContext context) {
@@ -1207,6 +1210,12 @@ class HomeBody extends StatelessWidget {
             icon: const Icon(Icons.play_circle),
             label: const Text('۳. مشاهده و ویرایش روی ویدیو'),
           ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: p.busy ? null : onOpenProjects,
+            icon: const Icon(Icons.folder_open),
+            label: const Text('پروژه‌های ذخیره‌شده'),
+          ),
           const SizedBox(height: 16),
           if (p.busy) ProgressPanel(value: p.barValue),
           const SizedBox(height: 12),
@@ -1223,6 +1232,7 @@ import 'package:flutter/material.dart';
 import 'home_body.dart';
 import 'pipeline.dart';
 import 'player_page.dart';
+import 'projects_page.dart';
 import 'whisper_engine.dart';
 
 class HomePage extends StatefulWidget {
@@ -1250,13 +1260,24 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  void _openProjects() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ProjectsPage(pipeline: _p)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _p,
       builder: (context, _) => Scaffold(
         appBar: AppBar(title: const Text('videoSub')),
-        body: HomeBody(p: _p, url: _url, onOpenPlayer: _openPlayer),
+        body: HomeBody(
+          p: _p,
+          url: _url,
+          onOpenPlayer: _openPlayer,
+          onOpenProjects: _openProjects,
+        ),
       ),
     );
   }
@@ -1672,6 +1693,8 @@ class Pipeline extends ChangeNotifier {
   Phase phase = Phase.idle;
   bool cancelRequested = false;
   String? videoPath;
+  String? projectId;
+  String? projectName;
   String? wavPath;
   double audioSeconds = 0;
   int receivedBytes = 0;
@@ -1797,6 +1820,8 @@ extension PipelineSetup on Pipeline {
 
     segments.clear();
     stickers.clear();
+    projectId = null;
+    projectName = null;
     wavPath = null;
     videoPath = file.path;
     begin(Phase.extracting);
@@ -1881,6 +1906,8 @@ import 'package:video_player/video_player.dart';
 import 'edit_dialog.dart';
 import 'export_dialog.dart';
 import 'export_job.dart';
+import 'project_io.dart';
+import 'srt_share.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
@@ -1925,6 +1952,9 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    if (widget.pipeline.projectId != null) {
+      saveProject(widget.pipeline).catchError((Object _) {});
+    }
     _pos.dispose();
     _vc.dispose();
     super.dispose();
@@ -1941,6 +1971,33 @@ class _PlayerPageState extends State<PlayerPage> {
         _current = idx;
         _playing = playing;
       });
+    }
+  }
+
+  Future<void> _saveProject() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('در حال ذخیره‌ی پروژه...')),
+    );
+    try {
+      await saveProject(widget.pipeline);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(const SnackBar(content: Text('پروژه ذخیره شد.')));
+    } catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text('خطا در ذخیره: $e')));
+    }
+  }
+
+  Future<void> _shareSrt() async {
+    try {
+      await shareSrt(_segs);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا در ارسال: $e')),
+      );
     }
   }
 
@@ -1993,6 +2050,13 @@ class _PlayerPageState extends State<PlayerPage> {
           IconButton(
             onPressed: _openStyle,
             icon: const Icon(Icons.palette),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) => v == 'save' ? _saveProject() : _shareSrt(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
+              PopupMenuItem(value: 'srt', child: Text('ارسال زیرنویس (SRT)')),
+            ],
           ),
         ],
       ),
@@ -2091,6 +2155,365 @@ class ProgressPanel extends StatelessWidget {
           Text('${(v * 100).round()}٪'),
         ],
       ],
+    );
+  }
+}
+
+# ===== lib/project_io.dart =====
+import 'dart:convert';
+import 'dart:io';
+
+import 'models.dart';
+import 'pipeline.dart';
+import 'project_json.dart';
+import 'project_store.dart';
+
+String _ext(String path) {
+  final dot = path.lastIndexOf('.');
+  return dot > path.lastIndexOf('/') ? path.substring(dot) : '';
+}
+
+String _baseName(String path) {
+  final name = path.split('/').last;
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(0, dot) : name;
+}
+
+/// Saves the video, subtitles, stickers and style as a project.
+Future<void> saveProject(Pipeline p) async {
+  final video = p.videoPath;
+  if (video == null) {
+    throw const EngineException('ویدیویی برای ذخیره وجود ندارد.');
+  }
+  final id = p.projectId ?? DateTime.now().millisecondsSinceEpoch.toString();
+  final dir = Directory('${(await projectsRoot()).path}/$id')
+    ..createSync(recursive: true);
+
+  final target = '${dir.path}/video${_ext(video)}';
+  if (video != target) {
+    await File(video).copy(target);
+    p.videoPath = target;
+  }
+  final items = p.stickers.items;
+  for (var i = 0; i < items.length; i++) {
+    final src = items[i].imagePath;
+    if (src == null || src.startsWith(dir.path)) continue;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final dest = '${dir.path}/sticker_${stamp}_$i${_ext(src)}';
+    await File(src).copy(dest);
+    items[i].imagePath = dest;
+  }
+
+  p.projectId = id;
+  p.projectName ??= _baseName(video);
+  final data = <String, dynamic>{
+    'version': 1,
+    'id': id,
+    'name': p.projectName,
+    'savedAt': DateTime.now().toIso8601String(),
+    'video': target.split('/').last,
+    'segments': segmentsToJson(p.segments),
+    'stickers': stickersToJson(items),
+    'style': styleToJson(p.style),
+  };
+  await File('${dir.path}/project.json').writeAsString(json.encode(data));
+}
+
+/// Loads a saved project into [p].
+Future<void> loadProject(Pipeline p, String id) async {
+  final dir = '${(await projectsRoot()).path}/$id';
+  final raw = await File('$dir/project.json').readAsString();
+  final m = json.decode(raw) as Map<String, dynamic>;
+  final video = '$dir/${m['video']}';
+  if (!File(video).existsSync()) {
+    throw const EngineException('فایل ویدیوی پروژه پیدا نشد.');
+  }
+  p.projectId = id;
+  p.projectName = m['name'] as String?;
+  p.videoPath = video;
+  p.wavPath = null;
+  p.segments
+    ..clear()
+    ..addAll(segmentsFromJson(m['segments']));
+  p.stickers.update(() {
+    p.stickers.items
+      ..clear()
+      ..addAll(stickersFromJson(m['stickers'], dir));
+    p.stickers.selected = null;
+  });
+  p.style.update(() => applyStyleJson(p.style, m['style']));
+  p.status = 'پروژه باز شد. برای ادامه، «مشاهده و ویرایش روی ویدیو» را بزنید.';
+  p.refresh();
+}
+
+# ===== lib/project_json.dart =====
+import 'dart:ui' show Color;
+
+import 'models.dart';
+import 'sticker_item.dart';
+import 'subtitle_style.dart';
+import 'word_mode.dart';
+
+int _ms(Duration d) => d.inMilliseconds;
+
+Duration _dur(Object? v) => Duration(milliseconds: (v as num).round());
+
+List<Map<String, dynamic>> segmentsToJson(List<SubtitleSegment> list) {
+  return [
+    for (final s in list)
+      {
+        'start': _ms(s.start),
+        'end': _ms(s.end),
+        'text': s.text,
+        'words': [
+          for (final w in s.words)
+            {'t': w.text, 's': _ms(w.start), 'e': _ms(w.end)},
+        ],
+      },
+  ];
+}
+
+List<SubtitleSegment> segmentsFromJson(Object? raw) {
+  final out = <SubtitleSegment>[];
+  for (final item in (raw as List<dynamic>? ?? [])) {
+    final m = item as Map<String, dynamic>;
+    final words = <WordTiming>[];
+    for (final w in (m['words'] as List<dynamic>? ?? [])) {
+      final wm = w as Map<String, dynamic>;
+      words.add(WordTiming(wm['t'] as String, _dur(wm['s']), _dur(wm['e'])));
+    }
+    out.add(SubtitleSegment(
+      _dur(m['start']),
+      _dur(m['end']),
+      m['text'] as String,
+      words,
+    ));
+  }
+  return out;
+}
+
+List<Map<String, dynamic>> stickersToJson(List<StickerItem> list) {
+  return [
+    for (final k in list)
+      {
+        'emoji': k.emoji,
+        'image': k.imagePath?.split('/').last,
+        'start': _ms(k.start),
+        'end': _ms(k.end),
+        'cx': k.cx,
+        'cy': k.cy,
+        'size': k.size,
+        'rotation': k.rotation,
+      },
+  ];
+}
+
+List<StickerItem> stickersFromJson(Object? raw, String dir) {
+  final out = <StickerItem>[];
+  for (final item in (raw as List<dynamic>? ?? [])) {
+    final m = item as Map<String, dynamic>;
+    final image = m['image'] as String?;
+    out.add(StickerItem(
+      emoji: m['emoji'] as String?,
+      imagePath: image == null ? null : '$dir/$image',
+      start: _dur(m['start']),
+      end: _dur(m['end']),
+      cx: (m['cx'] as num).toDouble(),
+      cy: (m['cy'] as num).toDouble(),
+      size: (m['size'] as num).toDouble(),
+      rotation: (m['rotation'] as num).toDouble(),
+    ));
+  }
+  return out;
+}
+
+Map<String, dynamic> styleToJson(SubtitleStyle s) {
+  return {
+    'font': s.fontFamily,
+    'size': s.sizeFactor,
+    'text': s.textColor.toARGB32(),
+    'bg': s.bgColor.toARGB32(),
+    'bgOpacity': s.bgOpacity,
+    'bold': s.bold,
+    'outline': s.outline,
+    'bottom': s.bottomFraction,
+    'mode': s.wordMode.name,
+  };
+}
+
+void applyStyleJson(SubtitleStyle s, Object? raw) {
+  final m = (raw as Map<String, dynamic>?) ?? {};
+  s.fontFamily = m['font'] as String?;
+  s.sizeFactor = (m['size'] as num?)?.toDouble() ?? s.sizeFactor;
+  s.textColor = Color((m['text'] as int?) ?? s.textColor.toARGB32());
+  s.bgColor = Color((m['bg'] as int?) ?? s.bgColor.toARGB32());
+  s.bgOpacity = (m['bgOpacity'] as num?)?.toDouble() ?? s.bgOpacity;
+  s.bold = m['bold'] as bool? ?? s.bold;
+  s.outline = m['outline'] as bool? ?? s.outline;
+  s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
+  s.wordMode = WordMode.values.firstWhere(
+    (e) => e.name == m['mode'],
+    orElse: () => WordMode.full,
+  );
+}
+
+# ===== lib/project_store.dart =====
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+class ProjectInfo {
+  const ProjectInfo(this.id, this.name, this.savedAt);
+
+  final String id;
+  final String name;
+  final DateTime savedAt;
+
+  String get savedLabel {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final d = savedAt;
+    return '${d.year}/${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+}
+
+Future<Directory> projectsRoot() async {
+  final base = await getApplicationDocumentsDirectory();
+  final dir = Directory('${base.path}/projects');
+  if (!dir.existsSync()) dir.createSync(recursive: true);
+  return dir;
+}
+
+Future<List<ProjectInfo>> listProjects() async {
+  final out = <ProjectInfo>[];
+  for (final e in (await projectsRoot()).listSync()) {
+    if (e is! Directory) continue;
+    final f = File('${e.path}/project.json');
+    if (!f.existsSync()) continue;
+    try {
+      final m = json.decode(await f.readAsString()) as Map<String, dynamic>;
+      out.add(ProjectInfo(
+        m['id'] as String,
+        (m['name'] as String?) ?? 'پروژه',
+        DateTime.parse(m['savedAt'] as String),
+      ));
+    } catch (_) {
+      continue;
+    }
+  }
+  out.sort((a, b) => b.savedAt.compareTo(a.savedAt));
+  return out;
+}
+
+Future<void> deleteProject(String id) async {
+  final dir = Directory('${(await projectsRoot()).path}/$id');
+  if (dir.existsSync()) dir.deleteSync(recursive: true);
+}
+
+# ===== lib/projects_page.dart =====
+import 'package:flutter/material.dart';
+
+import 'pipeline.dart';
+import 'player_page.dart';
+import 'project_io.dart';
+import 'project_store.dart';
+
+class ProjectsPage extends StatefulWidget {
+  const ProjectsPage({super.key, required this.pipeline});
+
+  final Pipeline pipeline;
+
+  @override
+  State<ProjectsPage> createState() => _ProjectsPageState();
+}
+
+class _ProjectsPageState extends State<ProjectsPage> {
+  late Future<List<ProjectInfo>> _future = listProjects();
+  bool _opening = false;
+
+  Future<void> _open(ProjectInfo info) async {
+    setState(() => _opening = true);
+    try {
+      await loadProject(widget.pipeline, info.id);
+      if (!mounted) return;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => PlayerPage(pipeline: widget.pipeline),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _opening = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا در باز کردن پروژه: $e')),
+      );
+    }
+  }
+
+  Future<void> _delete(ProjectInfo info) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف پروژه'),
+        content: Text('«${info.name}» و ویدیوی ذخیره‌شده‌اش حذف شود؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final p = widget.pipeline;
+    if (p.projectId == info.id) {
+      p.projectId = null;
+      p.videoPath = null;
+      p.segments.clear();
+      p.stickers.clear();
+      p.refresh();
+    }
+    await deleteProject(info.id);
+    if (mounted) setState(() => _future = listProjects());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('پروژه‌های ذخیره‌شده')),
+      body: _opening
+          ? const Center(child: CircularProgressIndicator())
+          : FutureBuilder<List<ProjectInfo>>(
+              future: _future,
+              builder: (context, snap) {
+                final list = snap.data;
+                if (list == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (list.isEmpty) {
+                  return const Center(child: Text('هنوز پروژه‌ای ذخیره نشده.'));
+                }
+                return ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (context, i) {
+                    final info = list[i];
+                    return ListTile(
+                      title: Text(info.name),
+                      subtitle: Text(info.savedLabel),
+                      onTap: () => _open(info),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete),
+                        onPressed: () => _delete(info),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
     );
   }
 }
@@ -2199,6 +2622,50 @@ List<SubtitleSegment> _splitByChars(SubtitleSegment s) {
     out.add(SubtitleSegment(from, to, l));
   }
   return out;
+}
+
+# ===== lib/srt.dart =====
+import 'models.dart';
+
+String srtTime(Duration d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final ms = (d.inMilliseconds % 1000).toString().padLeft(3, '0');
+  return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)},$ms';
+}
+
+String buildSrt(List<SubtitleSegment> segments) {
+  final sorted = [...segments]..sort((a, b) => a.start.compareTo(b.start));
+  final b = StringBuffer();
+  for (var i = 0; i < sorted.length; i++) {
+    final s = sorted[i];
+    b.writeln(i + 1);
+    b.writeln('${srtTime(s.start)} --> ${srtTime(s.end)}');
+    b.writeln(s.text);
+    b.writeln();
+  }
+  return b.toString();
+}
+
+# ===== lib/srt_share.dart =====
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'models.dart';
+import 'srt.dart';
+
+/// Writes the subtitles as an .srt file and opens the system share sheet.
+Future<void> shareSrt(List<SubtitleSegment> segments) async {
+  final dir = await getTemporaryDirectory();
+  final path = '${dir.path}/videosub_subtitles.srt';
+  await File(path).writeAsString(buildSrt(segments));
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [XFile(path, mimeType: 'application/x-subrip')],
+      subject: 'زیرنویس',
+    ),
+  );
 }
 
 # ===== lib/sticker_actions.dart =====
@@ -2311,7 +2778,7 @@ class StickerItem {
   });
 
   final String? emoji;
-  final String? imagePath;
+  String? imagePath;
   Duration start;
   Duration end;
   double cx;

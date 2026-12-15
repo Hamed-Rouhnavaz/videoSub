@@ -13,7 +13,7 @@ class StickerItem {
   });
 
   final String? emoji;
-  final String? imagePath;
+  String? imagePath;
   Duration start;
   Duration end;
   double cx;

@@ -1,0 +1,109 @@
+import 'dart:ui' show Color;
+
+import 'models.dart';
+import 'sticker_item.dart';
+import 'subtitle_style.dart';
+import 'word_mode.dart';
+
+int _ms(Duration d) => d.inMilliseconds;
+
+Duration _dur(Object? v) => Duration(milliseconds: (v as num).round());
+
+List<Map<String, dynamic>> segmentsToJson(List<SubtitleSegment> list) {
+  return [
+    for (final s in list)
+      {
+        'start': _ms(s.start),
+        'end': _ms(s.end),
+        'text': s.text,
+        'words': [
+          for (final w in s.words)
+            {'t': w.text, 's': _ms(w.start), 'e': _ms(w.end)},
+        ],
+      },
+  ];
+}
+
+List<SubtitleSegment> segmentsFromJson(Object? raw) {
+  final out = <SubtitleSegment>[];
+  for (final item in (raw as List<dynamic>? ?? [])) {
+    final m = item as Map<String, dynamic>;
+    final words = <WordTiming>[];
+    for (final w in (m['words'] as List<dynamic>? ?? [])) {
+      final wm = w as Map<String, dynamic>;
+      words.add(WordTiming(wm['t'] as String, _dur(wm['s']), _dur(wm['e'])));
+    }
+    out.add(SubtitleSegment(
+      _dur(m['start']),
+      _dur(m['end']),
+      m['text'] as String,
+      words,
+    ));
+  }
+  return out;
+}
+
+List<Map<String, dynamic>> stickersToJson(List<StickerItem> list) {
+  return [
+    for (final k in list)
+      {
+        'emoji': k.emoji,
+        'image': k.imagePath?.split('/').last,
+        'start': _ms(k.start),
+        'end': _ms(k.end),
+        'cx': k.cx,
+        'cy': k.cy,
+        'size': k.size,
+        'rotation': k.rotation,
+      },
+  ];
+}
+
+List<StickerItem> stickersFromJson(Object? raw, String dir) {
+  final out = <StickerItem>[];
+  for (final item in (raw as List<dynamic>? ?? [])) {
+    final m = item as Map<String, dynamic>;
+    final image = m['image'] as String?;
+    out.add(StickerItem(
+      emoji: m['emoji'] as String?,
+      imagePath: image == null ? null : '$dir/$image',
+      start: _dur(m['start']),
+      end: _dur(m['end']),
+      cx: (m['cx'] as num).toDouble(),
+      cy: (m['cy'] as num).toDouble(),
+      size: (m['size'] as num).toDouble(),
+      rotation: (m['rotation'] as num).toDouble(),
+    ));
+  }
+  return out;
+}
+
+Map<String, dynamic> styleToJson(SubtitleStyle s) {
+  return {
+    'font': s.fontFamily,
+    'size': s.sizeFactor,
+    'text': s.textColor.toARGB32(),
+    'bg': s.bgColor.toARGB32(),
+    'bgOpacity': s.bgOpacity,
+    'bold': s.bold,
+    'outline': s.outline,
+    'bottom': s.bottomFraction,
+    'mode': s.wordMode.name,
+  };
+}
+
+void applyStyleJson(SubtitleStyle s, Object? raw) {
+  final m = (raw as Map<String, dynamic>?) ?? {};
+  s.fontFamily = m['font'] as String?;
+  s.sizeFactor = (m['size'] as num?)?.toDouble() ?? s.sizeFactor;
+  s.textColor = Color((m['text'] as int?) ?? s.textColor.toARGB32());
+  s.bgColor = Color((m['bg'] as int?) ?? s.bgColor.toARGB32());
+  s.bgOpacity = (m['bgOpacity'] as num?)?.toDouble() ?? s.bgOpacity;
+  s.bold = m['bold'] as bool? ?? s.bold;
+  s.outline = m['outline'] as bool? ?? s.outline;
+  s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
+  s.wordMode = WordMode.values.firstWhere(
+    (e) => e.name == m['mode'],
+    orElse: () => WordMode.full,
+  );
+}

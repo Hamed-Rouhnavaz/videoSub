@@ -12,6 +12,8 @@ extension PipelineSetup on Pipeline {
 
     segments.clear();
     stickers.clear();
+    projectId = null;
+    projectName = null;
     wavPath = null;
     videoPath = file.path;
     begin(Phase.extracting);

@@ -24,6 +24,8 @@ class Pipeline extends ChangeNotifier {
   Phase phase = Phase.idle;
   bool cancelRequested = false;
   String? videoPath;
+  String? projectId;
+  String? projectName;
   String? wavPath;
   double audioSeconds = 0;
   int receivedBytes = 0;
