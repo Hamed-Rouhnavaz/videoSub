@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import 'autosave.dart';
 import 'home_body.dart';
 import 'pipeline.dart';
+import 'pipeline_setup.dart';
 import 'player_page.dart';
 import 'projects_page.dart';
+import 'share_receiver.dart';
 import 'whisper_engine.dart';
 
 class HomePage extends StatefulWidget {
@@ -15,11 +18,24 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final Pipeline _p = Pipeline();
+  late final Autosaver _autosaver = Autosaver(_p);
   final TextEditingController _url =
       TextEditingController(text: WhisperEngine.defaultModelUrl);
 
   @override
+  void initState() {
+    super.initState();
+    _autosaver.start();
+    ShareReceiver.listen((path) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      _p.loadVideo(path);
+    });
+  }
+
+  @override
   void dispose() {
+    _autosaver.stop();
     _p.dispose();
     _url.dispose();
     super.dispose();

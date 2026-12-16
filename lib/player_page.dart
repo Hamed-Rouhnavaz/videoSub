@@ -15,6 +15,7 @@ import 'srt_share.dart';
 import 'translate_dialog.dart';
 import 'translator.dart';
 import 'trim_sheet.dart';
+import 'undo_history.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
@@ -90,11 +91,25 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  void _undo() {
+    final prev = widget.pipeline.history.pop();
+    if (prev == null) return;
+    _segs
+      ..clear()
+      ..addAll(prev);
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تغییر برگردانده شد.')),
+    );
+  }
+
   Future<void> _replaceWord(String word) async {
     if (word.isEmpty) return;
     await _vc.pause();
     if (!mounted) return;
+    final before = copySegments(_segs);
     final n = await showFindDialog(context, _segs, initial: word);
+    if (n != null) widget.pipeline.history.save(before);
     if (!mounted) return;
     setState(() {});
     if (n != null) {
@@ -107,6 +122,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _addSegment() async {
     await _vc.pause();
     if (!mounted) return;
+    final before = copySegments(_segs);
     final start = _pos.value;
     final s = SubtitleSegment(start, start + const Duration(seconds: 2), '');
     _segs
@@ -116,6 +132,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (r == null || s.text.trim().isEmpty) {
       _segs.remove(s);
     } else {
+      widget.pipeline.history.save(before);
       applyEditResult(_segs, s, r);
     }
     _segs.sort((a, b) => a.start.compareTo(b.start));
@@ -126,7 +143,9 @@ class _PlayerPageState extends State<PlayerPage> {
     await _vc.pause();
     if (!mounted) return;
     final key = widget.pipeline.groq.apiKey;
+    final before = copySegments(_segs);
     final n = await showTranslateDialog(context, _segs, key);
+    if (n != null) widget.pipeline.history.save(before);
     if (!mounted) return;
     setState(() {});
     if (n != null) {
@@ -137,6 +156,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _restore() {
+    widget.pipeline.history.save(copySegments(_segs));
     restoreOriginals(_segs);
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
@@ -173,7 +193,9 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _openFind() async {
     await _vc.pause();
     if (!mounted) return;
+    final before = copySegments(_segs);
     final n = await showFindDialog(context, _segs);
+    if (n != null) widget.pipeline.history.save(before);
     if (!mounted) return;
     setState(() {});
     if (n != null) {
@@ -267,8 +289,12 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _edit(SubtitleSegment s) async {
     await _vc.pause();
     if (!mounted) return;
+    final before = copySegments(_segs);
     final r = await showEditDialog(context, s);
-    if (r != null) applyEditResult(_segs, s, r);
+    if (r != null) {
+      widget.pipeline.history.save(before);
+      applyEditResult(_segs, s, r);
+    }
     _segs.sort((a, b) => a.start.compareTo(b.start));
     if (mounted) setState(() {});
   }
@@ -280,6 +306,10 @@ class _PlayerPageState extends State<PlayerPage> {
       appBar: AppBar(
         title: const Text('زیرنویس روی ویدیو'),
         actions: [
+          IconButton(
+            onPressed: widget.pipeline.history.canUndo ? _undo : null,
+            icon: const Icon(Icons.undo),
+          ),
           IconButton(
             onPressed: _export,
             icon: const Icon(Icons.movie_creation),

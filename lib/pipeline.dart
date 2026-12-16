@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 import 'sticker_store.dart';
+import 'undo_history.dart';
 import 'subtitle_style.dart';
 import 'groq_engine.dart';
 import 'whisper_engine.dart';
@@ -21,6 +22,7 @@ class Pipeline extends ChangeNotifier {
   final Stopwatch clock = Stopwatch();
   final SubtitleStyle style = SubtitleStyle();
   final StickerStore stickers = StickerStore();
+  final UndoHistory history = UndoHistory();
   Timer? _ticker;
 
   Phase phase = Phase.idle;

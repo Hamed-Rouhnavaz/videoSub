@@ -9,21 +9,27 @@ extension PipelineSetup on Pipeline {
     const group = XTypeGroup(label: 'ویدیو', mimeTypes: ['video/*']);
     final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null) return;
+    await loadVideo(file.path);
+  }
 
+  /// Starts working on a video file (picked here or shared from another app).
+  Future<void> loadVideo(String path) async {
+    if (busy) return;
     segments.clear();
     stickers.clear();
+    history.clear();
     projectId = null;
     projectName = null;
     trimStartMs = 0;
     trimEndMs = null;
     wavPath = null;
-    videoPath = file.path;
+    videoPath = path;
     begin(Phase.extracting);
     try {
-      final audio = await extractAudio(file.path, denoise: denoise);
+      final audio = await extractAudio(path, denoise: denoise);
       wavPath = audio.path;
-      denoiseUsed = denoise;
       audioSeconds = audio.seconds;
+      denoiseUsed = denoise;
       final secs = audio.seconds.toStringAsFixed(1);
       end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
           'حالا «ساخت زیرنویس» را بزنید.');

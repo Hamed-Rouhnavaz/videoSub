@@ -69,6 +69,7 @@ Future<void> loadProject(Pipeline p, String id) async {
   }
   p.projectId = id;
   p.projectName = m['name'] as String?;
+  p.history.clear();
   p.videoPath = video;
   p.wavPath = null;
   final trim = m['trim'] as Map<String, dynamic>?;

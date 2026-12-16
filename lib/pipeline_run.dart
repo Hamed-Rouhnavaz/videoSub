@@ -2,6 +2,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'audio_chunker.dart';
 import 'audio_extractor.dart';
+import 'glossary.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'word_display.dart';
@@ -17,6 +18,7 @@ extension PipelineRun on Pipeline {
     if (video == null) return;
     cancelRequested = false;
     segments.clear();
+    history.clear();
     chunksDone = 0;
     chunksTotal = 0;
     doneAudioMs = 0;
@@ -31,6 +33,8 @@ extension PipelineRun on Pipeline {
         denoiseUsed = denoise;
       }
       final wav = wavPath!;
+      final glossary = await GlossaryStore.load();
+      groq.prompt = buildGlossaryPrompt(glossary);
       await engine.prepare();
       final tmp = await getTemporaryDirectory();
       final plan = await splitAudio(
@@ -53,6 +57,7 @@ extension PipelineRun on Pipeline {
         for (final s in fresh) {
           if (s.words.isEmpty) rebuildWords(s);
         }
+        applyGlossary(fresh, glossary);
         segments.addAll(fresh);
         chunksDone++;
         doneAudioMs += c.endMs - c.startMs;

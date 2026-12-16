@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'engine_panel.dart';
+import 'glossary_page.dart';
 import 'pipeline.dart';
 import 'pipeline_run.dart';
 import 'pipeline_setup.dart';
@@ -66,6 +67,18 @@ class HomeBody extends StatelessWidget {
             onPressed: canPlay ? onOpenPlayer : null,
             icon: const Icon(Icons.play_circle),
             label: const Text('۳. مشاهده و ویرایش روی ویدیو'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: p.busy
+                ? null
+                : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const GlossaryPage(),
+                      ),
+                    ),
+            icon: const Icon(Icons.menu_book),
+            label: const Text('واژه‌نامه'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(

@@ -17,6 +17,7 @@ class GroqEngine implements SpeechEngine {
 
   final String lang;
   String apiKey = '';
+  String prompt = '';
 
   @override
   String get name => 'Groq Whisper large-v3 (آنلاین)';
@@ -60,6 +61,7 @@ class GroqEngine implements SpeechEngine {
     field('language', lang);
     field('response_format', 'verbose_json');
     field('temperature', '0');
+    if (prompt.isNotEmpty) field('prompt', prompt);
     field('timestamp_granularities[]', 'segment');
     field('timestamp_granularities[]', 'word');
     body.add(utf8.encode(
