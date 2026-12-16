@@ -129,3 +129,12 @@
 - برش ویدیو: Pipeline.trimStartMs و trimEndMs (غیرمخرب؛ فایل اصلی تغییر نمی‌کند). trim_sheet.dart (RangeSlider و دکمه‌ی شروع و پایان از موقعیت فعلی) آن‌ها را تنظیم می‌کند. پخش در بازه‌ی برش می‌ماند (player_page: _poll و _togglePlay). خروجی ویدیو با ‎-ss و ‎-t در video_exporter.dart و buildTimeline(startMs, endMs) زمان زیرنویس‌ها و استیکرها را به صفر برمی‌گرداند. SRT هم برش و جابه‌جا می‌شود (srt.dart). برش داخل project.json (کلید trim) ذخیره می‌شود. seek_bar.dart نوار زمان زیر ویدیو است.
 - پیدا و جایگزین: find_replace.dart (یکسان‌سازی «ي» و «ك» عربی با فارسی برای تطبیق، شمارش، جایگزینی؛ بخش‌های خالی‌شده حذف می‌شوند؛ اگر تعداد کلمات همان بماند زمان کلمه‌ها حفظ می‌شود وگرنه rebuildWords) و find_dialog.dart.
 - کارهای بعدی: حذف نویز، ترجمه، انیمیشن ورود زیرنویس، قالب‌های استایل.
+
+## ۱۸. گام ۱۹: ویرایش بهتر، حذف نویز، ترجمه، قالب‌ها، اسم و آیکون
+
+- لمس کلمه: segment_list.dart با TappableWords (word_text.dart) هر کلمه را قابل‌لمس می‌کند و find_dialog.dart با پارامتر initial باز می‌شود.
+- جدا کردن و ادغام و افزودن دستی: segment_ops.dart (EditResult و applyEditResult) و edit_dialog.dart (دکمه‌های جدا کردن در مکان‌نما و ادغام با بعدی). افزودن در منوی سه‌نقطه (player_page: _addSegment).
+- حذف نویز: Pipeline.denoise (کلید صفحه‌ی اصلی)، فیلتر kDenoiseFilter در audio_filters.dart (highpass و afftdn). audio_extractor.dart اگر فیلتر رد شود بدون آن ادامه می‌دهد؛ video_exporter.dart آخرین تلاش را بدون حذف نویز انجام می‌دهد. makeSubtitles اگر کلید تغییر کرده باشد صدا را دوباره استخراج می‌کند و از ویدیوی ذخیره‌شده‌ی پروژه هم می‌تواند دوباره زیرنویس بسازد.
+- ترجمه: translator.dart از Groq chat completions استفاده می‌کند (مدل‌ها به ترتیب openai/gpt-oss-120b و llama-3.3-70b-versatile و openai/gpt-oss-20b؛ در خطای مدل به بعدی می‌رود). دسته‌های ۲۰ خطی، خروجی JSON. متن اول در SubtitleSegment.original می‌ماند (و در project.json با کلید orig) تا restoreOriginals برگرداند. text_direction.dart جهت متن را بر اساس حروف عربی و فارسی تعیین می‌کند.
+- قالب‌های استایل: style_presets.dart. اسم و آیکون: tool/set_app_name.sh و tool/make_icon.py و flutter_launcher_icons.
+- کارهای بعدی: سرویس پیش‌زمینه برای ساخت ویدیو، انیمیشن ورود زیرنویس، استایل جدا برای هر زیرنویس، آزمایش ویدیوی طولانی.

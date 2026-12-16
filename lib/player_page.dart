@@ -12,10 +12,13 @@ import 'find_dialog.dart';
 import 'project_io.dart';
 import 'seek_bar.dart';
 import 'srt_share.dart';
+import 'translate_dialog.dart';
+import 'translator.dart';
 import 'trim_sheet.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
+import 'segment_ops.dart';
 import 'player_tabs.dart';
 import 'sticker_tab.dart';
 import 'style_sheet.dart';
@@ -87,6 +90,60 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _replaceWord(String word) async {
+    if (word.isEmpty) return;
+    await _vc.pause();
+    if (!mounted) return;
+    final n = await showFindDialog(context, _segs, initial: word);
+    if (!mounted) return;
+    setState(() {});
+    if (n != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n مورد جایگزین شد.')),
+      );
+    }
+  }
+
+  Future<void> _addSegment() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final start = _pos.value;
+    final s = SubtitleSegment(start, start + const Duration(seconds: 2), '');
+    _segs
+      ..add(s)
+      ..sort((a, b) => a.start.compareTo(b.start));
+    final r = await showEditDialog(context, s);
+    if (r == null || s.text.trim().isEmpty) {
+      _segs.remove(s);
+    } else {
+      applyEditResult(_segs, s, r);
+    }
+    _segs.sort((a, b) => a.start.compareTo(b.start));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _translate() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final key = widget.pipeline.groq.apiKey;
+    final n = await showTranslateDialog(context, _segs, key);
+    if (!mounted) return;
+    setState(() {});
+    if (n != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n زیرنویس ترجمه شد.')),
+      );
+    }
+  }
+
+  void _restore() {
+    restoreOriginals(_segs);
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('متن اصلی برگردانده شد.')),
+    );
+  }
+
   Future<void> _togglePlay() async {
     if (_playing) {
       await _vc.pause();
@@ -128,6 +185,12 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _onMenu(String v) {
     switch (v) {
+      case 'add':
+        _addSegment();
+      case 'translate':
+        _translate();
+      case 'restore':
+        _restore();
       case 'trim':
         _openTrim();
       case 'find':
@@ -186,6 +249,7 @@ class _PlayerPageState extends State<PlayerPage> {
       startMs: p.trimStartMs,
       endMs: p.trimEndMs ?? _vc.value.duration.inMilliseconds,
       quality: quality,
+      denoise: p.denoise,
     );
     await showExportDialog(context, job);
     job.dispose();
@@ -204,7 +268,7 @@ class _PlayerPageState extends State<PlayerPage> {
     await _vc.pause();
     if (!mounted) return;
     final r = await showEditDialog(context, s);
-    if (r == 'delete') _segs.remove(s);
+    if (r != null) applyEditResult(_segs, s, r);
     _segs.sort((a, b) => a.start.compareTo(b.start));
     if (mounted) setState(() {});
   }
@@ -227,6 +291,9 @@ class _PlayerPageState extends State<PlayerPage> {
           PopupMenuButton<String>(
             onSelected: _onMenu,
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'add', child: Text('افزودن زیرنویس')),
+              PopupMenuItem(value: 'translate', child: Text('ترجمه‌ی زیرنویس')),
+              PopupMenuItem(value: 'restore', child: Text('بازگرداندن متن اصلی')),
               PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
@@ -269,6 +336,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           current: _current,
                           onSeek: (s) => _vc.seekTo(s.start),
                           onEdit: _edit,
+                          onWord: _replaceWord,
                         ),
                         stickers: StickerTab(
                           store: widget.pipeline.stickers,

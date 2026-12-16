@@ -1,6 +1,7 @@
 import 'package:path_provider/path_provider.dart';
 
 import 'audio_chunker.dart';
+import 'audio_extractor.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'word_display.dart';
@@ -12,8 +13,8 @@ extension PipelineRun on Pipeline {
   }
 
   Future<void> makeSubtitles() async {
-    final wav = wavPath;
-    if (wav == null) return;
+    final video = videoPath;
+    if (video == null) return;
     cancelRequested = false;
     segments.clear();
     chunksDone = 0;
@@ -23,6 +24,13 @@ extension PipelineRun on Pipeline {
     begin(Phase.analyzing);
 
     try {
+      if (wavPath == null || denoise != denoiseUsed) {
+        final audio = await extractAudio(video, denoise: denoise);
+        wavPath = audio.path;
+        audioSeconds = audio.seconds;
+        denoiseUsed = denoise;
+      }
+      final wav = wavPath!;
       await engine.prepare();
       final tmp = await getTemporaryDirectory();
       final plan = await splitAudio(

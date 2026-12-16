@@ -20,8 +20,9 @@ extension PipelineSetup on Pipeline {
     videoPath = file.path;
     begin(Phase.extracting);
     try {
-      final audio = await extractAudio(file.path);
+      final audio = await extractAudio(file.path, denoise: denoise);
       wavPath = audio.path;
+      denoiseUsed = denoise;
       audioSeconds = audio.seconds;
       final secs = audio.seconds.toStringAsFixed(1);
       end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'

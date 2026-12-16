@@ -4,24 +4,30 @@ import 'find_replace.dart';
 import 'models.dart';
 
 /// Returns the number of replacements made, or null if nothing was changed.
-Future<int?> showFindDialog(BuildContext context, List<SubtitleSegment> segs) {
+Future<int?> showFindDialog(
+  BuildContext context,
+  List<SubtitleSegment> segs, {
+  String initial = '',
+}) {
   return showDialog<int>(
     context: context,
-    builder: (_) => _FindDialog(segs: segs),
+    builder: (_) => _FindDialog(segs: segs, initial: initial),
   );
 }
 
 class _FindDialog extends StatefulWidget {
-  const _FindDialog({required this.segs});
+  const _FindDialog({required this.segs, required this.initial});
 
   final List<SubtitleSegment> segs;
+  final String initial;
 
   @override
   State<_FindDialog> createState() => _FindDialogState();
 }
 
 class _FindDialogState extends State<_FindDialog> {
-  final TextEditingController _find = TextEditingController();
+  late final TextEditingController _find =
+      TextEditingController(text: widget.initial);
   final TextEditingController _with = TextEditingController();
 
   @override
@@ -43,12 +49,13 @@ class _FindDialogState extends State<_FindDialog> {
           children: [
             TextField(
               controller: _find,
-              autofocus: true,
+              autofocus: widget.initial.isEmpty,
               decoration: const InputDecoration(labelText: 'کلمه یا عبارت'),
               onChanged: (_) => setState(() {}),
             ),
             TextField(
               controller: _with,
+              autofocus: widget.initial.isNotEmpty,
               decoration: const InputDecoration(
                 labelText: 'جایگزین (خالی = حذف)',
               ),

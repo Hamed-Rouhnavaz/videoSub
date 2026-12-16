@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'segment_ops.dart';
 import 'time_stepper.dart';
 import 'word_display.dart';
 
-/// Returns 'save', 'delete' or null (cancelled).
-Future<String?> showEditDialog(BuildContext context, SubtitleSegment seg) {
-  return showDialog<String>(
+/// Returns what the user chose, or null if the dialog was cancelled.
+Future<EditResult?> showEditDialog(BuildContext context, SubtitleSegment seg) {
+  return showDialog<EditResult>(
     context: context,
     builder: (_) => _EditDialog(seg: seg),
   );
@@ -25,6 +26,7 @@ class _EditDialogState extends State<_EditDialog> {
   late final TextEditingController _text;
   late Duration _start;
   late Duration _end;
+  String _hint = '';
 
   @override
   void initState() {
@@ -40,9 +42,8 @@ class _EditDialogState extends State<_EditDialog> {
     super.dispose();
   }
 
-  void _save() {
+  void _apply(String text) {
     final seg = widget.seg;
-    final text = _text.text.trim();
     final end =
         _end > _start ? _end : _start + const Duration(milliseconds: 500);
     final rebuild = text != seg.text || (end - _start) != (seg.end - seg.start);
@@ -58,7 +59,32 @@ class _EditDialogState extends State<_EditDialog> {
         w.end += shift;
       }
     }
-    Navigator.of(context).pop('save');
+  }
+
+  void _save() {
+    _apply(_text.text.trim());
+    Navigator.of(context).pop(const EditResult(EditAction.save));
+  }
+
+  void _merge() {
+    _apply(_text.text.trim());
+    Navigator.of(context).pop(const EditResult(EditAction.merge));
+  }
+
+  void _split() {
+    final full = _text.text;
+    final c = _text.selection.baseOffset;
+    final ok = c > 0 && c < full.length;
+    final left = ok ? full.substring(0, c).trim() : '';
+    final right = ok ? full.substring(c).trim() : '';
+    if (left.isEmpty || right.isEmpty) {
+      setState(() => _hint = 'روی متن بزنید و مکان‌نما را بین دو کلمه بگذارید.');
+      return;
+    }
+    _apply(full.trim());
+    Navigator.of(context).pop(
+      EditResult(EditAction.split, left: left, right: right),
+    );
   }
 
   @override
@@ -71,6 +97,29 @@ class _EditDialogState extends State<_EditDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(controller: _text, minLines: 2, maxLines: 5),
+            if (_hint.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _hint,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: _split,
+                  icon: const Icon(Icons.call_split),
+                  label: const Text('جدا کردن'),
+                ),
+                TextButton.icon(
+                  onPressed: _merge,
+                  icon: const Icon(Icons.call_merge),
+                  label: const Text('ادغام با بعدی'),
+                ),
+              ],
+            ),
             TimeStepper(
               label: 'شروع',
               value: _start,
@@ -86,7 +135,7 @@ class _EditDialogState extends State<_EditDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => nav.pop('delete'),
+          onPressed: () => nav.pop(const EditResult(EditAction.delete)),
           child: const Text('حذف'),
         ),
         TextButton(onPressed: () => nav.pop(), child: const Text('انصراف')),

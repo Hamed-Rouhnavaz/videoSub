@@ -44,6 +44,7 @@ class ExportJob extends ChangeNotifier {
     required int startMs,
     required int endMs,
     required ExportQuality quality,
+    required bool denoise,
   }) async {
     final totalMs = endMs - startMs;
     try {
@@ -89,6 +90,7 @@ class ExportJob extends ChangeNotifier {
         height: oh,
         totalMs: totalMs,
         startMs: startMs,
+        denoise: denoise,
         bitrate: (ow * oh * quality.bitrateFactor)
             .clamp(1500000, 12000000)
             .toInt(),

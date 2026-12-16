@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
+import 'text_direction.dart';
 import 'sticker_item.dart';
 import 'subtitle_style.dart';
 
@@ -32,7 +33,7 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   TextPainter make(InlineSpan span) {
     return TextPainter(
       text: span,
-      textDirection: TextDirection.rtl,
+      textDirection: textDirectionFor(text),
       textAlign: TextAlign.center,
     )..layout(maxWidth: size.width * 0.956 - padH * 2);
   }

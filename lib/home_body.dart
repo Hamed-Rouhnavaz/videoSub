@@ -36,6 +36,17 @@ class HomeBody extends StatelessWidget {
             label: const Text('۱. انتخاب ویدیو'),
           ),
           const SizedBox(height: 12),
+          SwitchListTile(
+            title: const Text('حذف نویز صدا'),
+            subtitle: const Text('روی تشخیص گفتار و صدای ویدیوی خروجی اثر می‌گذارد'),
+            value: p.denoise,
+            onChanged: p.busy
+                ? null
+                : (v) {
+                    p.denoise = v;
+                    p.refresh();
+                  },
+          ),
           EnginePanel(p: p, url: url),
           const SizedBox(height: 12),
           if (transcribing)
@@ -46,7 +57,7 @@ class HomeBody extends StatelessWidget {
             )
           else
             FilledButton.tonalIcon(
-              onPressed: (p.busy || p.wavPath == null) ? null : p.makeSubtitles,
+              onPressed: (p.busy || p.videoPath == null) ? null : p.makeSubtitles,
               icon: const Icon(Icons.subtitles),
               label: const Text('۲. ساخت زیرنویس'),
             ),

@@ -55,6 +55,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -121,6 +122,13 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#00897B"
+  adaptive_icon_foreground: "assets/icon/foreground.png"
 
 # build-apk.yml
 name: Build APK
@@ -269,7 +277,7 @@ flutter {
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="video_sub"
+        android:label="Editak"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -411,6 +419,7 @@ import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'audio_filters.dart';
 import 'models.dart';
 
 class ExtractedAudio {
@@ -420,14 +429,25 @@ class ExtractedAudio {
   final double seconds;
 }
 
-/// Extracts mono 16 kHz PCM16 WAV audio from a video file.
-Future<ExtractedAudio> extractAudio(String videoPath) async {
+/// Extracts mono 16 kHz PCM16 WAV audio from a video file. With [denoise]
+/// the noise filter is tried first; if FFmpeg rejects it, it runs without.
+Future<ExtractedAudio> extractAudio(
+  String videoPath, {
+  bool denoise = false,
+}) async {
   final dir = await getTemporaryDirectory();
   final out = '${dir.path}/audio_test.wav';
-  final session = await FFmpegKit.execute(
-    '-y -i "$videoPath" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$out"',
+  final base = '-y -i "$videoPath" -vn -ac 1 -ar 16000';
+  final tail = '-c:a pcm_s16le "$out"';
+
+  var session = await FFmpegKit.execute(
+    denoise ? '$base -af "$kDenoiseFilter" $tail' : '$base $tail',
   );
-  final code = await session.getReturnCode();
+  var code = await session.getReturnCode();
+  if (denoise && !ReturnCode.isSuccess(code)) {
+    session = await FFmpegKit.execute('$base $tail');
+    code = await session.getReturnCode();
+  }
   if (!ReturnCode.isSuccess(code)) {
     final output = await session.getOutput();
     throw EngineException('خطا در FFmpeg (کد: $code)\n${output ?? ''}');
@@ -435,6 +455,10 @@ Future<ExtractedAudio> extractAudio(String videoPath) async {
   final size = await File(out).length();
   return ExtractedAudio(out, (size - 44) / 32000);
 }
+
+# ===== lib/audio_filters.dart =====
+/// FFmpeg audio filter that removes rumble and steady background noise.
+const String kDenoiseFilter = 'highpass=f=80,afftdn=nr=14:nf=-30';
 
 # ===== lib/chunk_planner.dart =====
 import 'frame_analysis.dart';
@@ -532,12 +556,13 @@ class ColorSwatches extends StatelessWidget {
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'segment_ops.dart';
 import 'time_stepper.dart';
 import 'word_display.dart';
 
-/// Returns 'save', 'delete' or null (cancelled).
-Future<String?> showEditDialog(BuildContext context, SubtitleSegment seg) {
-  return showDialog<String>(
+/// Returns what the user chose, or null if the dialog was cancelled.
+Future<EditResult?> showEditDialog(BuildContext context, SubtitleSegment seg) {
+  return showDialog<EditResult>(
     context: context,
     builder: (_) => _EditDialog(seg: seg),
   );
@@ -556,6 +581,7 @@ class _EditDialogState extends State<_EditDialog> {
   late final TextEditingController _text;
   late Duration _start;
   late Duration _end;
+  String _hint = '';
 
   @override
   void initState() {
@@ -571,9 +597,8 @@ class _EditDialogState extends State<_EditDialog> {
     super.dispose();
   }
 
-  void _save() {
+  void _apply(String text) {
     final seg = widget.seg;
-    final text = _text.text.trim();
     final end =
         _end > _start ? _end : _start + const Duration(milliseconds: 500);
     final rebuild = text != seg.text || (end - _start) != (seg.end - seg.start);
@@ -589,7 +614,32 @@ class _EditDialogState extends State<_EditDialog> {
         w.end += shift;
       }
     }
-    Navigator.of(context).pop('save');
+  }
+
+  void _save() {
+    _apply(_text.text.trim());
+    Navigator.of(context).pop(const EditResult(EditAction.save));
+  }
+
+  void _merge() {
+    _apply(_text.text.trim());
+    Navigator.of(context).pop(const EditResult(EditAction.merge));
+  }
+
+  void _split() {
+    final full = _text.text;
+    final c = _text.selection.baseOffset;
+    final ok = c > 0 && c < full.length;
+    final left = ok ? full.substring(0, c).trim() : '';
+    final right = ok ? full.substring(c).trim() : '';
+    if (left.isEmpty || right.isEmpty) {
+      setState(() => _hint = 'روی متن بزنید و مکان‌نما را بین دو کلمه بگذارید.');
+      return;
+    }
+    _apply(full.trim());
+    Navigator.of(context).pop(
+      EditResult(EditAction.split, left: left, right: right),
+    );
   }
 
   @override
@@ -602,6 +652,29 @@ class _EditDialogState extends State<_EditDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(controller: _text, minLines: 2, maxLines: 5),
+            if (_hint.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _hint,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: _split,
+                  icon: const Icon(Icons.call_split),
+                  label: const Text('جدا کردن'),
+                ),
+                TextButton.icon(
+                  onPressed: _merge,
+                  icon: const Icon(Icons.call_merge),
+                  label: const Text('ادغام با بعدی'),
+                ),
+              ],
+            ),
             TimeStepper(
               label: 'شروع',
               value: _start,
@@ -617,7 +690,7 @@ class _EditDialogState extends State<_EditDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => nav.pop('delete'),
+          onPressed: () => nav.pop(const EditResult(EditAction.delete)),
           child: const Text('حذف'),
         ),
         TextButton(onPressed: () => nav.pop(), child: const Text('انصراف')),
@@ -870,6 +943,7 @@ class ExportJob extends ChangeNotifier {
     required int startMs,
     required int endMs,
     required ExportQuality quality,
+    required bool denoise,
   }) async {
     final totalMs = endMs - startMs;
     try {
@@ -915,6 +989,7 @@ class ExportJob extends ChangeNotifier {
         height: oh,
         totalMs: totalMs,
         startMs: startMs,
+        denoise: denoise,
         bitrate: (ow * oh * quality.bitrateFactor)
             .clamp(1500000, 12000000)
             .toInt(),
@@ -1022,24 +1097,30 @@ import 'find_replace.dart';
 import 'models.dart';
 
 /// Returns the number of replacements made, or null if nothing was changed.
-Future<int?> showFindDialog(BuildContext context, List<SubtitleSegment> segs) {
+Future<int?> showFindDialog(
+  BuildContext context,
+  List<SubtitleSegment> segs, {
+  String initial = '',
+}) {
   return showDialog<int>(
     context: context,
-    builder: (_) => _FindDialog(segs: segs),
+    builder: (_) => _FindDialog(segs: segs, initial: initial),
   );
 }
 
 class _FindDialog extends StatefulWidget {
-  const _FindDialog({required this.segs});
+  const _FindDialog({required this.segs, required this.initial});
 
   final List<SubtitleSegment> segs;
+  final String initial;
 
   @override
   State<_FindDialog> createState() => _FindDialogState();
 }
 
 class _FindDialogState extends State<_FindDialog> {
-  final TextEditingController _find = TextEditingController();
+  late final TextEditingController _find =
+      TextEditingController(text: widget.initial);
   final TextEditingController _with = TextEditingController();
 
   @override
@@ -1061,12 +1142,13 @@ class _FindDialogState extends State<_FindDialog> {
           children: [
             TextField(
               controller: _find,
-              autofocus: true,
+              autofocus: widget.initial.isEmpty,
               decoration: const InputDecoration(labelText: 'کلمه یا عبارت'),
               onChanged: (_) => setState(() {}),
             ),
             TextField(
               controller: _with,
+              autofocus: widget.initial.isNotEmpty,
               decoration: const InputDecoration(
                 labelText: 'جایگزین (خالی = حذف)',
               ),
@@ -1446,6 +1528,17 @@ class HomeBody extends StatelessWidget {
             label: const Text('۱. انتخاب ویدیو'),
           ),
           const SizedBox(height: 12),
+          SwitchListTile(
+            title: const Text('حذف نویز صدا'),
+            subtitle: const Text('روی تشخیص گفتار و صدای ویدیوی خروجی اثر می‌گذارد'),
+            value: p.denoise,
+            onChanged: p.busy
+                ? null
+                : (v) {
+                    p.denoise = v;
+                    p.refresh();
+                  },
+          ),
           EnginePanel(p: p, url: url),
           const SizedBox(height: 12),
           if (transcribing)
@@ -1456,7 +1549,7 @@ class HomeBody extends StatelessWidget {
             )
           else
             FilledButton.tonalIcon(
-              onPressed: (p.busy || p.wavPath == null) ? null : p.makeSubtitles,
+              onPressed: (p.busy || p.videoPath == null) ? null : p.makeSubtitles,
               icon: const Icon(Icons.subtitles),
               label: const Text('۲. ساخت زیرنویس'),
             ),
@@ -1644,6 +1737,8 @@ class SubtitleSegment {
   Duration end;
   String text;
   List<WordTiming> words;
+  String? original;
+  List<WordTiming>? originalWords;
 }
 
 abstract class SpeechEngine {
@@ -1665,6 +1760,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
+import 'text_direction.dart';
 import 'sticker_item.dart';
 import 'subtitle_style.dart';
 
@@ -1694,7 +1790,7 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   TextPainter make(InlineSpan span) {
     return TextPainter(
       text: span,
-      textDirection: TextDirection.rtl,
+      textDirection: textDirectionFor(text),
       textAlign: TextAlign.center,
     )..layout(maxWidth: size.width * 0.956 - padH * 2);
   }
@@ -1950,6 +2046,8 @@ class Pipeline extends ChangeNotifier {
   final WhisperEngine whisper = WhisperEngine();
   final GroqEngine groq = GroqEngine();
   bool useOnline = true;
+  bool denoise = false;
+  bool denoiseUsed = false;
   SpeechEngine get engine => useOnline ? groq : whisper;
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
@@ -2007,6 +2105,7 @@ class Pipeline extends ChangeNotifier {
 import 'package:path_provider/path_provider.dart';
 
 import 'audio_chunker.dart';
+import 'audio_extractor.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'word_display.dart';
@@ -2018,8 +2117,8 @@ extension PipelineRun on Pipeline {
   }
 
   Future<void> makeSubtitles() async {
-    final wav = wavPath;
-    if (wav == null) return;
+    final video = videoPath;
+    if (video == null) return;
     cancelRequested = false;
     segments.clear();
     chunksDone = 0;
@@ -2029,6 +2128,13 @@ extension PipelineRun on Pipeline {
     begin(Phase.analyzing);
 
     try {
+      if (wavPath == null || denoise != denoiseUsed) {
+        final audio = await extractAudio(video, denoise: denoise);
+        wavPath = audio.path;
+        audioSeconds = audio.seconds;
+        denoiseUsed = denoise;
+      }
+      final wav = wavPath!;
       await engine.prepare();
       final tmp = await getTemporaryDirectory();
       final plan = await splitAudio(
@@ -2097,8 +2203,9 @@ extension PipelineSetup on Pipeline {
     videoPath = file.path;
     begin(Phase.extracting);
     try {
-      final audio = await extractAudio(file.path);
+      final audio = await extractAudio(file.path, denoise: denoise);
       wavPath = audio.path;
+      denoiseUsed = denoise;
       audioSeconds = audio.seconds;
       final secs = audio.seconds.toStringAsFixed(1);
       end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
@@ -2182,10 +2289,13 @@ import 'find_dialog.dart';
 import 'project_io.dart';
 import 'seek_bar.dart';
 import 'srt_share.dart';
+import 'translate_dialog.dart';
+import 'translator.dart';
 import 'trim_sheet.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'segment_list.dart';
+import 'segment_ops.dart';
 import 'player_tabs.dart';
 import 'sticker_tab.dart';
 import 'style_sheet.dart';
@@ -2257,6 +2367,60 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _replaceWord(String word) async {
+    if (word.isEmpty) return;
+    await _vc.pause();
+    if (!mounted) return;
+    final n = await showFindDialog(context, _segs, initial: word);
+    if (!mounted) return;
+    setState(() {});
+    if (n != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n مورد جایگزین شد.')),
+      );
+    }
+  }
+
+  Future<void> _addSegment() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final start = _pos.value;
+    final s = SubtitleSegment(start, start + const Duration(seconds: 2), '');
+    _segs
+      ..add(s)
+      ..sort((a, b) => a.start.compareTo(b.start));
+    final r = await showEditDialog(context, s);
+    if (r == null || s.text.trim().isEmpty) {
+      _segs.remove(s);
+    } else {
+      applyEditResult(_segs, s, r);
+    }
+    _segs.sort((a, b) => a.start.compareTo(b.start));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _translate() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final key = widget.pipeline.groq.apiKey;
+    final n = await showTranslateDialog(context, _segs, key);
+    if (!mounted) return;
+    setState(() {});
+    if (n != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$n زیرنویس ترجمه شد.')),
+      );
+    }
+  }
+
+  void _restore() {
+    restoreOriginals(_segs);
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('متن اصلی برگردانده شد.')),
+    );
+  }
+
   Future<void> _togglePlay() async {
     if (_playing) {
       await _vc.pause();
@@ -2298,6 +2462,12 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _onMenu(String v) {
     switch (v) {
+      case 'add':
+        _addSegment();
+      case 'translate':
+        _translate();
+      case 'restore':
+        _restore();
       case 'trim':
         _openTrim();
       case 'find':
@@ -2356,6 +2526,7 @@ class _PlayerPageState extends State<PlayerPage> {
       startMs: p.trimStartMs,
       endMs: p.trimEndMs ?? _vc.value.duration.inMilliseconds,
       quality: quality,
+      denoise: p.denoise,
     );
     await showExportDialog(context, job);
     job.dispose();
@@ -2374,7 +2545,7 @@ class _PlayerPageState extends State<PlayerPage> {
     await _vc.pause();
     if (!mounted) return;
     final r = await showEditDialog(context, s);
-    if (r == 'delete') _segs.remove(s);
+    if (r != null) applyEditResult(_segs, s, r);
     _segs.sort((a, b) => a.start.compareTo(b.start));
     if (mounted) setState(() {});
   }
@@ -2397,6 +2568,9 @@ class _PlayerPageState extends State<PlayerPage> {
           PopupMenuButton<String>(
             onSelected: _onMenu,
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'add', child: Text('افزودن زیرنویس')),
+              PopupMenuItem(value: 'translate', child: Text('ترجمه‌ی زیرنویس')),
+              PopupMenuItem(value: 'restore', child: Text('بازگرداندن متن اصلی')),
               PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
@@ -2439,6 +2613,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           current: _current,
                           onSeek: (s) => _vc.seekTo(s.start),
                           onEdit: _edit,
+                          onWord: _replaceWord,
                         ),
                         stickers: StickerTab(
                           store: widget.pipeline.stickers,
@@ -2619,6 +2794,7 @@ List<Map<String, dynamic>> segmentsToJson(List<SubtitleSegment> list) {
         'start': _ms(s.start),
         'end': _ms(s.end),
         'text': s.text,
+        'orig': s.original,
         'words': [
           for (final w in s.words)
             {'t': w.text, 's': _ms(w.start), 'e': _ms(w.end)},
@@ -2636,12 +2812,14 @@ List<SubtitleSegment> segmentsFromJson(Object? raw) {
       final wm = w as Map<String, dynamic>;
       words.add(WordTiming(wm['t'] as String, _dur(wm['s']), _dur(wm['e'])));
     }
-    out.add(SubtitleSegment(
+    final seg = SubtitleSegment(
       _dur(m['start']),
       _dur(m['end']),
       m['text'] as String,
       words,
-    ));
+    );
+    seg.original = m['orig'] as String?;
+    out.add(seg);
   }
   return out;
 }
@@ -2939,6 +3117,7 @@ class _SeekBarState extends State<SeekBar> {
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'word_text.dart';
 
 String shortTime(Duration d) {
   final m = d.inMinutes.toString().padLeft(2, '0');
@@ -2954,12 +3133,14 @@ class SegmentList extends StatelessWidget {
     required this.current,
     required this.onSeek,
     required this.onEdit,
+    required this.onWord,
   });
 
   final List<SubtitleSegment> segments;
   final int current;
   final ValueChanged<SubtitleSegment> onSeek;
   final ValueChanged<SubtitleSegment> onEdit;
+  final ValueChanged<String> onWord;
 
   @override
   Widget build(BuildContext context) {
@@ -2970,7 +3151,7 @@ class SegmentList extends StatelessWidget {
         return ListTile(
           dense: true,
           selected: i == current,
-          title: Text(s.text),
+          title: TappableWords(text: s.text, onWord: onWord),
           subtitle: Text('${shortTime(s.start)} - ${shortTime(s.end)}'),
           onTap: () => onSeek(s),
           trailing: IconButton(
@@ -2981,6 +3162,101 @@ class SegmentList extends StatelessWidget {
       },
     );
   }
+}
+
+# ===== lib/segment_ops.dart =====
+import 'models.dart';
+import 'word_display.dart';
+
+enum EditAction { save, delete, split, merge }
+
+class EditResult {
+  const EditResult(this.action, {this.left = '', this.right = ''});
+
+  final EditAction action;
+  final String left;
+  final String right;
+}
+
+int _wordCount(String s) =>
+    s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+
+/// Applies the action chosen in the edit dialog to the subtitle list.
+void applyEditResult(
+  List<SubtitleSegment> list,
+  SubtitleSegment s,
+  EditResult r,
+) {
+  switch (r.action) {
+    case EditAction.save:
+      break;
+    case EditAction.delete:
+      list.remove(s);
+    case EditAction.merge:
+      _mergeWithNext(list, s);
+    case EditAction.split:
+      _split(list, s, r.left, r.right);
+  }
+}
+
+void _mergeWithNext(List<SubtitleSegment> list, SubtitleSegment s) {
+  final i = list.indexOf(s);
+  if (i < 0 || i + 1 >= list.length) return;
+  final next = list[i + 1];
+  final both = s.words.isNotEmpty && next.words.isNotEmpty;
+  s.text = '${s.text} ${next.text}'.trim();
+  s.end = next.end;
+  if (both) {
+    s.words = [...s.words, ...next.words];
+  } else {
+    rebuildWords(s);
+  }
+  list.removeAt(i + 1);
+}
+
+void _split(
+  List<SubtitleSegment> list,
+  SubtitleSegment s,
+  String left,
+  String right,
+) {
+  final i = list.indexOf(s);
+  if (i < 0) return;
+  final nl = _wordCount(left);
+  final nr = _wordCount(right);
+  final words = s.words;
+  final byWords = words.length == nl + nr && nl > 0 && nr > 0;
+  final total = (s.end - s.start).inMilliseconds;
+  var cut = byWords
+      ? words[nl].start
+      : s.start +
+          Duration(
+            milliseconds: (total * left.length / (left.length + right.length))
+                .round(),
+          );
+  const margin = Duration(milliseconds: 100);
+  if (cut <= s.start + margin || cut >= s.end - margin) {
+    cut = s.start + (s.end - s.start) ~/ 2;
+  }
+  final first = SubtitleSegment(
+    s.start,
+    cut,
+    left,
+    byWords ? words.sublist(0, nl) : null,
+  );
+  final second = SubtitleSegment(
+    cut,
+    s.end,
+    right,
+    byWords ? words.sublist(nl) : null,
+  );
+  if (!byWords) {
+    rebuildWords(first);
+    rebuildWords(second);
+  }
+  list
+    ..removeAt(i)
+    ..insertAll(i, [first, second]);
 }
 
 # ===== lib/segment_splitter.dart =====
@@ -3484,12 +3760,141 @@ class LabeledSlider extends StatelessWidget {
   }
 }
 
+# ===== lib/style_presets.dart =====
+import 'package:flutter/material.dart';
+
+import 'font_catalog.dart';
+import 'subtitle_style.dart';
+import 'word_mode.dart';
+
+class StylePreset {
+  const StylePreset({
+    required this.name,
+    this.font,
+    required this.size,
+    required this.text,
+    required this.bg,
+    required this.bgOpacity,
+    required this.bold,
+    required this.outline,
+    required this.bottom,
+    required this.mode,
+    this.highlight = const Color(0xFFFFEB3B),
+  });
+
+  final String name;
+  final String? font;
+  final double size;
+  final Color text;
+  final Color bg;
+  final double bgOpacity;
+  final bool bold;
+  final bool outline;
+  final double bottom;
+  final WordMode mode;
+  final Color highlight;
+}
+
+const List<StylePreset> kPresets = [
+  StylePreset(
+    name: 'کلاسیک',
+    font: 'Vazirmatn',
+    size: 0.05,
+    text: Color(0xFFFFFFFF),
+    bg: Color(0xFF000000),
+    bgOpacity: 0.6,
+    bold: false,
+    outline: false,
+    bottom: 0.06,
+    mode: WordMode.full,
+  ),
+  StylePreset(
+    name: 'بدون پس‌زمینه',
+    font: 'Vazirmatn',
+    size: 0.055,
+    text: Color(0xFFFFFFFF),
+    bg: Color(0xFF000000),
+    bgOpacity: 0,
+    bold: true,
+    outline: true,
+    bottom: 0.08,
+    mode: WordMode.full,
+  ),
+  StylePreset(
+    name: 'زرد سینمایی',
+    font: 'Vazirmatn',
+    size: 0.05,
+    text: Color(0xFFFFEB3B),
+    bg: Color(0xFF000000),
+    bgOpacity: 0,
+    bold: true,
+    outline: true,
+    bottom: 0.07,
+    mode: WordMode.full,
+  ),
+  StylePreset(
+    name: 'شبکه اجتماعی',
+    font: 'Lalezar',
+    size: 0.065,
+    text: Color(0xFFFFFFFF),
+    bg: Color(0xFF000000),
+    bgOpacity: 0,
+    bold: false,
+    outline: true,
+    bottom: 0.22,
+    mode: WordMode.highlight,
+  ),
+  StylePreset(
+    name: 'تک‌کلمه بزرگ',
+    font: 'Lalezar',
+    size: 0.1,
+    text: Color(0xFFFFFFFF),
+    bg: Color(0xFF000000),
+    bgOpacity: 0,
+    bold: false,
+    outline: true,
+    bottom: 0.4,
+    mode: WordMode.single,
+  ),
+  StylePreset(
+    name: 'روشن مینیمال',
+    font: 'Vazirmatn',
+    size: 0.045,
+    text: Color(0xFF000000),
+    bg: Color(0xFFFFFFFF),
+    bgOpacity: 0.85,
+    bold: false,
+    outline: false,
+    bottom: 0.06,
+    mode: WordMode.full,
+  ),
+];
+
+/// Applies a ready-made look. A font that was not downloaded is skipped.
+void applyPreset(SubtitleStyle s, StylePreset p) {
+  final font = p.font;
+  final hasFont = font == null || kFonts.any((f) => f.family == font);
+  s.update(() {
+    if (hasFont) s.fontFamily = font;
+    s.sizeFactor = p.size;
+    s.textColor = p.text;
+    s.bgColor = p.bg;
+    s.bgOpacity = p.bgOpacity;
+    s.bold = p.bold;
+    s.outline = p.outline;
+    s.bottomFraction = p.bottom;
+    s.wordMode = p.mode;
+    s.highlightColor = p.highlight;
+  });
+}
+
 # ===== lib/style_sheet.dart =====
 import 'package:flutter/material.dart';
 
 import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
+import 'style_presets.dart';
 import 'subtitle_style.dart';
 import 'word_mode.dart';
 
@@ -3520,6 +3925,19 @@ class _StyleSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Text('قالب آماده'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final t in kPresets)
+                  ActionChip(
+                    label: Text(t.name),
+                    onPressed: () => applyPreset(style, t),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             const Text('فونت'),
             const SizedBox(height: 8),
             Wrap(
@@ -3697,6 +4115,7 @@ class SubtitleStyle extends ChangeNotifier {
 import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
+import 'text_direction.dart';
 import 'subtitle_style.dart';
 
 /// One subtitle line drawn with the chosen style.
@@ -3722,13 +4141,13 @@ class SubtitleText extends StatelessWidget {
         style.highlightColor,
       ),
       textAlign: TextAlign.center,
-      textDirection: TextDirection.rtl,
+      textDirection: textDirectionFor(text),
     );
     if (style.outline) {
       final stroke = Text(
         stripMarkers(text),
         textAlign: TextAlign.center,
-        textDirection: TextDirection.rtl,
+        textDirection: textDirectionFor(text),
         style: base.copyWith(
           foreground: Paint()
             ..style = PaintingStyle.stroke
@@ -3751,6 +4170,16 @@ class SubtitleText extends StatelessWidget {
       child: label,
     );
   }
+}
+
+# ===== lib/text_direction.dart =====
+import 'package:flutter/painting.dart';
+
+/// Right-to-left for Persian/Arabic text, left-to-right for other languages.
+TextDirection textDirectionFor(String s) {
+  return RegExp(r'[\u0600-\u06FF]').hasMatch(s)
+      ? TextDirection.rtl
+      : TextDirection.ltr;
 }
 
 # ===== lib/time_stepper.dart =====
@@ -3790,6 +4219,307 @@ class TimeStepper extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+# ===== lib/translate_dialog.dart =====
+import 'package:flutter/material.dart';
+
+import 'models.dart';
+import 'progress_panel.dart';
+import 'translator.dart';
+
+/// Returns the number of translated subtitles, or null if cancelled.
+Future<int?> showTranslateDialog(
+  BuildContext context,
+  List<SubtitleSegment> segs,
+  String apiKey,
+) {
+  return showDialog<int>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _TranslateDialog(segs: segs, apiKey: apiKey),
+  );
+}
+
+class _TranslateDialog extends StatefulWidget {
+  const _TranslateDialog({required this.segs, required this.apiKey});
+
+  final List<SubtitleSegment> segs;
+  final String apiKey;
+
+  @override
+  State<_TranslateDialog> createState() => _TranslateDialogState();
+}
+
+class _TranslateDialogState extends State<_TranslateDialog> {
+  bool _running = false;
+  double _progress = 0;
+  String? _error;
+
+  Future<void> _run(TargetLanguage lang) async {
+    setState(() {
+      _running = true;
+      _progress = 0;
+      _error = null;
+    });
+    try {
+      final n = await translateSegments(
+        widget.segs,
+        lang.english,
+        widget.apiKey,
+        (v) {
+          if (mounted) setState(() => _progress = v);
+        },
+      );
+      if (mounted) Navigator.of(context).pop(n);
+    } on EngineException catch (e) {
+      if (mounted) {
+        setState(() {
+          _running = false;
+          _error = e.toString();
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _running = false;
+          _error = 'خطا: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_running,
+      child: AlertDialog(
+        title: const Text('ترجمه‌ی زیرنویس'),
+        content: SingleChildScrollView(
+          child: _running
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('در حال ترجمه...'),
+                    const SizedBox(height: 12),
+                    ProgressPanel(value: _progress),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(_error!),
+                      ),
+                    const Text('به چه زبانی ترجمه شود؟'),
+                    for (final l in kLanguages)
+                      ListTile(
+                        dense: true,
+                        title: Text(l.label),
+                        onTap: () => _run(l),
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _running ? null : () => Navigator.of(context).pop(),
+            child: const Text('بستن'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+# ===== lib/translator.dart =====
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+import 'word_display.dart';
+
+class TargetLanguage {
+  const TargetLanguage(this.english, this.label);
+
+  final String english;
+  final String label;
+}
+
+const List<TargetLanguage> kLanguages = [
+  TargetLanguage('English', 'انگلیسی'),
+  TargetLanguage('Persian (Farsi)', 'فارسی'),
+  TargetLanguage('Arabic', 'عربی'),
+  TargetLanguage('Turkish', 'ترکی استانبولی'),
+  TargetLanguage('French', 'فرانسوی'),
+  TargetLanguage('German', 'آلمانی'),
+  TargetLanguage('Spanish', 'اسپانیایی'),
+  TargetLanguage('Russian', 'روسی'),
+];
+
+const String _url = 'https://api.groq.com/openai/v1/chat/completions';
+const List<String> _models = [
+  'openai/gpt-oss-120b',
+  'llama-3.3-70b-versatile',
+  'openai/gpt-oss-20b',
+];
+
+class _Translator {
+  _Translator(this.apiKey, this.target);
+
+  final String apiKey;
+  final String target;
+  int _model = 0;
+
+  Future<List<String>> batch(List<String> lines) async {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      final res = await _post(lines);
+      if (res.statusCode == 200) {
+        final parsed = _parse(res.bodyBytes, lines.length);
+        if (parsed != null) return parsed;
+        continue;
+      }
+      if (res.statusCode == 429) {
+        final wait = int.tryParse(res.headers['retry-after'] ?? '') ?? 15;
+        await Future<void>.delayed(Duration(seconds: wait.clamp(1, 60)));
+        continue;
+      }
+      final modelProblem = res.statusCode == 400 ||
+          res.statusCode == 403 ||
+          res.statusCode == 404;
+      if (modelProblem && _model < _models.length - 1) {
+        _model++;
+        continue;
+      }
+      throw EngineException(_explain(res));
+    }
+    throw const EngineException(
+      'ترجمه ناموفق بود (پاسخ نامعتبر یا سقف رایگان). کمی بعد دوباره امتحان کنید.',
+    );
+  }
+
+  Future<http.Response> _post(List<String> lines) async {
+    final model = _models[_model];
+    final body = <String, dynamic>{
+      'model': model,
+      'temperature': 0.2,
+      'messages': [
+        {
+          'role': 'system',
+          'content': 'You are a professional subtitle translator. Keep each '
+              'line short and natural. Never merge or split lines.',
+        },
+        {
+          'role': 'user',
+          'content': 'Translate each of these subtitle lines into $target. '
+              'Return ONLY a JSON array with exactly ${lines.length} strings, '
+              'in the same order, and no other text.\n${json.encode(lines)}',
+        },
+      ],
+      if (model.startsWith('openai/gpt-oss')) 'reasoning_effort': 'low',
+    };
+    try {
+      return await http
+          .post(
+            Uri.parse(_url),
+            headers: {
+              'Authorization': 'Bearer ${apiKey.trim()}',
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: utf8.encode(json.encode(body)),
+          )
+          .timeout(const Duration(seconds: 90));
+    } on TimeoutException {
+      throw const EngineException('پاسخی از Groq نرسید. اینترنت یا VPN را چک کنید.');
+    } catch (e) {
+      throw EngineException('اتصال به Groq ممکن نشد: $e');
+    }
+  }
+
+  List<String>? _parse(List<int> bytes, int expected) {
+    try {
+      final data = json.decode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final choice =
+          (data['choices'] as List<dynamic>).first as Map<String, dynamic>;
+      final message = choice['message'] as Map<String, dynamic>;
+      final content = message['content'] as String;
+      final a = content.indexOf('[');
+      final b = content.lastIndexOf(']');
+      if (a < 0 || b <= a) return null;
+      final list = json.decode(content.substring(a, b + 1)) as List<dynamic>;
+      if (list.length != expected) return null;
+      return [for (final x in list) '$x'.trim()];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _explain(http.Response res) {
+    switch (res.statusCode) {
+      case 401:
+        return 'کلید Groq اشتباه یا منقضی است.';
+      case 413:
+        return 'متن برای ترجمه بیش از حد بزرگ است.';
+      default:
+        final body = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final cut = body.length > 300 ? body.substring(0, 300) : body;
+        return 'خطای ترجمه (${res.statusCode}): $cut';
+    }
+  }
+}
+
+/// Translates every subtitle into [target] and returns how many were done.
+/// The first text of each subtitle is kept in [SubtitleSegment.original].
+Future<int> translateSegments(
+  List<SubtitleSegment> segs,
+  String target,
+  String apiKey,
+  void Function(double) onProgress,
+) async {
+  if (apiKey.trim().isEmpty) {
+    throw const EngineException(
+      'برای ترجمه کلید Groq لازم است. آن را در صفحه‌ی اصلی ذخیره کنید.',
+    );
+  }
+  final sources = [for (final s in segs) s.original ?? s.text];
+  final translator = _Translator(apiKey, target);
+  final out = <String>[];
+  for (var i = 0; i < sources.length; i += 20) {
+    final end = math.min(i + 20, sources.length);
+    out.addAll(await translator.batch(sources.sublist(i, end)));
+    onProgress(end / sources.length);
+  }
+  for (var i = 0; i < segs.length; i++) {
+    final s = segs[i];
+    s.original ??= s.text;
+    s.originalWords ??= s.words;
+    s.text = out[i];
+    rebuildWords(s);
+  }
+  return segs.length;
+}
+
+/// Puts back the text each subtitle had before it was translated.
+void restoreOriginals(List<SubtitleSegment> segs) {
+  for (final s in segs) {
+    final o = s.original;
+    if (o == null) continue;
+    s.text = o;
+    final w = s.originalWords;
+    if (w != null && w.isNotEmpty) {
+      s.words = w;
+    } else {
+      rebuildWords(s);
+    }
+    s.original = null;
+    s.originalWords = null;
   }
 }
 
@@ -3926,19 +4656,28 @@ import 'dart:async';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 
+import 'audio_filters.dart';
 import 'models.dart';
 
-class _Encoder {
-  const _Encoder(this.label, this.args, this.stallSeconds);
+class _Attempt {
+  const _Attempt(
+    this.label,
+    this.video,
+    this.stall,
+    this.denoise,
+    this.hardware,
+  );
 
   final String label;
-  final String args;
-  final int stallSeconds;
+  final String video;
+  final int stall;
+  final bool denoise;
+  final bool hardware;
 }
 
-/// Burns the overlay frames into the video with FFmpeg. Tries the phone's
-/// hardware H.264 encoder first; if it fails or stops answering, falls back
-/// to the software MPEG-4 encoder.
+/// Burns the overlay frames into the video with FFmpeg. Returns true when the
+/// hardware encoder was used. Falls back to the software encoder (and finally
+/// to no noise removal) when an attempt fails or stops answering.
 Future<bool> burnOverlay({
   required String videoPath,
   required String listPath,
@@ -3947,6 +4686,7 @@ Future<bool> burnOverlay({
   required int height,
   required int totalMs,
   required int startMs,
+  required bool denoise,
   required int bitrate,
   required int mpegQ,
   required bool tryHardware,
@@ -3956,25 +4696,26 @@ Future<bool> burnOverlay({
 }) async {
   final filter = '[0:v]scale=$width:$height[b];'
       '[b][1:v]overlay=0:0:eof_action=pass[v]';
-  final encoders = [
-    _Encoder(
-      'سخت‌افزاری',
-      '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12',
-      40,
-    ),
-    _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p', 120),
+  final hw = '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12';
+  final sw = '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p';
+  final attempts = <_Attempt>[
+    if (tryHardware) _Attempt('سخت‌افزاری', hw, 40, denoise, true),
+    _Attempt('نرم‌افزاری', sw, 120, denoise, false),
+    if (denoise) _Attempt('نرم‌افزاری بدون حذف نویز', sw, 120, false, false),
   ];
 
   var lastTail = '';
-  for (final enc in encoders.skip(tryHardware ? 0 : 1)) {
-    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} -i "$videoPath" -f concat -safe 0 -i "$listPath" '
-        '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
-        '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
+  for (final a in attempts) {
+    final audio = a.denoise ? '-af "$kDenoiseFilter" ' : '';
+    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} '
+        '-i "$videoPath" -f concat -safe 0 -i "$listPath" '
+        '-filter_complex "$filter" -map "[v]" -map 0:a? ${a.video} '
+        '$audio-c:a aac -b:a 128k -movflags +faststart "$outPath"';
     final done = Completer<bool>();
     final tail = <String>[];
     var lastTick = DateTime.now();
     var stalled = false;
-    onInfo('انکودر ${enc.label}: در حال شروع...');
+    onInfo('انکودر ${a.label}: در حال شروع...');
 
     FFmpegKit.executeAsync(
       cmd,
@@ -3993,16 +4734,16 @@ Future<bool> burnOverlay({
           onProgress((t / totalMs).clamp(0.0, 1.0).toDouble());
         }
         final speed = stats.getSpeed().toStringAsFixed(2);
-        onInfo('انکودر ${enc.label}\n'
+        onInfo('انکودر ${a.label}\n'
             'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر');
       },
     );
 
     final watchdog = Timer.periodic(const Duration(seconds: 5), (_) {
       final idle = DateTime.now().difference(lastTick).inSeconds;
-      if (idle > enc.stallSeconds && !stalled && !done.isCompleted) {
+      if (idle > a.stall && !stalled && !done.isCompleted) {
         stalled = true;
-        onInfo('انکودر ${enc.label} پاسخ نمی‌دهد؛ انکودر بعدی امتحان می‌شود...');
+        onInfo('انکودر ${a.label} پاسخ نمی‌دهد؛ مورد بعدی امتحان می‌شود...');
         FFmpegKit.cancel();
         Future<void>.delayed(const Duration(seconds: 5), () {
           if (!done.isCompleted) done.complete(false);
@@ -4011,7 +4752,7 @@ Future<bool> burnOverlay({
     });
     final ok = await done.future;
     watchdog.cancel();
-    if (ok) return enc == encoders.first;
+    if (ok) return a.hardware;
     lastTail = tail.join('\n');
     if (isCancelled()) throw const EngineException('لغو شد.');
   }
@@ -4247,3 +4988,38 @@ String _highlighted(List<WordTiming> words, int current) {
 # ===== lib/word_mode.dart =====
 /// How the words of a subtitle appear on screen.
 enum WordMode { full, single, build, highlight }
+
+# ===== lib/word_text.dart =====
+import 'package:flutter/material.dart';
+
+/// Removes punctuation from both ends of a tapped word.
+String cleanWord(String w) {
+  return w.replaceAll(
+    RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true),
+    '',
+  );
+}
+
+/// Shows [text] as separate words; tapping a word calls [onWord].
+class TappableWords extends StatelessWidget {
+  const TappableWords({super.key, required this.text, required this.onWord});
+
+  final String text;
+  final ValueChanged<String> onWord;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 2,
+      children: [
+        for (final w in words)
+          InkWell(
+            onTap: () => onWord(cleanWord(w)),
+            child: Text(w),
+          ),
+      ],
+    );
+  }
+}

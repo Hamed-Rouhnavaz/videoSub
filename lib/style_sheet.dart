@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
+import 'style_presets.dart';
 import 'subtitle_style.dart';
 import 'word_mode.dart';
 
@@ -33,6 +34,19 @@ class _StyleSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Text('قالب آماده'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final t in kPresets)
+                  ActionChip(
+                    label: Text(t.name),
+                    onPressed: () => applyPreset(style, t),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             const Text('فونت'),
             const SizedBox(height: 8),
             Wrap(

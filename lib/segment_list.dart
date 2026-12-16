@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'word_text.dart';
 
 String shortTime(Duration d) {
   final m = d.inMinutes.toString().padLeft(2, '0');
@@ -16,12 +17,14 @@ class SegmentList extends StatelessWidget {
     required this.current,
     required this.onSeek,
     required this.onEdit,
+    required this.onWord,
   });
 
   final List<SubtitleSegment> segments;
   final int current;
   final ValueChanged<SubtitleSegment> onSeek;
   final ValueChanged<SubtitleSegment> onEdit;
+  final ValueChanged<String> onWord;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +35,7 @@ class SegmentList extends StatelessWidget {
         return ListTile(
           dense: true,
           selected: i == current,
-          title: Text(s.text),
+          title: TappableWords(text: s.text, onWord: onWord),
           subtitle: Text('${shortTime(s.start)} - ${shortTime(s.end)}'),
           onTap: () => onSeek(s),
           trailing: IconButton(

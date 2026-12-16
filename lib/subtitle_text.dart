@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
+import 'text_direction.dart';
 import 'subtitle_style.dart';
 
 /// One subtitle line drawn with the chosen style.
@@ -26,13 +27,13 @@ class SubtitleText extends StatelessWidget {
         style.highlightColor,
       ),
       textAlign: TextAlign.center,
-      textDirection: TextDirection.rtl,
+      textDirection: textDirectionFor(text),
     );
     if (style.outline) {
       final stroke = Text(
         stripMarkers(text),
         textAlign: TextAlign.center,
-        textDirection: TextDirection.rtl,
+        textDirection: textDirectionFor(text),
         style: base.copyWith(
           foreground: Paint()
             ..style = PaintingStyle.stroke

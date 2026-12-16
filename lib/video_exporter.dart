@@ -3,19 +3,28 @@ import 'dart:async';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 
+import 'audio_filters.dart';
 import 'models.dart';
 
-class _Encoder {
-  const _Encoder(this.label, this.args, this.stallSeconds);
+class _Attempt {
+  const _Attempt(
+    this.label,
+    this.video,
+    this.stall,
+    this.denoise,
+    this.hardware,
+  );
 
   final String label;
-  final String args;
-  final int stallSeconds;
+  final String video;
+  final int stall;
+  final bool denoise;
+  final bool hardware;
 }
 
-/// Burns the overlay frames into the video with FFmpeg. Tries the phone's
-/// hardware H.264 encoder first; if it fails or stops answering, falls back
-/// to the software MPEG-4 encoder.
+/// Burns the overlay frames into the video with FFmpeg. Returns true when the
+/// hardware encoder was used. Falls back to the software encoder (and finally
+/// to no noise removal) when an attempt fails or stops answering.
 Future<bool> burnOverlay({
   required String videoPath,
   required String listPath,
@@ -24,6 +33,7 @@ Future<bool> burnOverlay({
   required int height,
   required int totalMs,
   required int startMs,
+  required bool denoise,
   required int bitrate,
   required int mpegQ,
   required bool tryHardware,
@@ -33,25 +43,26 @@ Future<bool> burnOverlay({
 }) async {
   final filter = '[0:v]scale=$width:$height[b];'
       '[b][1:v]overlay=0:0:eof_action=pass[v]';
-  final encoders = [
-    _Encoder(
-      'سخت‌افزاری',
-      '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12',
-      40,
-    ),
-    _Encoder('نرم‌افزاری', '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p', 120),
+  final hw = '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12';
+  final sw = '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p';
+  final attempts = <_Attempt>[
+    if (tryHardware) _Attempt('سخت‌افزاری', hw, 40, denoise, true),
+    _Attempt('نرم‌افزاری', sw, 120, denoise, false),
+    if (denoise) _Attempt('نرم‌افزاری بدون حذف نویز', sw, 120, false, false),
   ];
 
   var lastTail = '';
-  for (final enc in encoders.skip(tryHardware ? 0 : 1)) {
-    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} -i "$videoPath" -f concat -safe 0 -i "$listPath" '
-        '-filter_complex "$filter" -map "[v]" -map 0:a? ${enc.args} '
-        '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
+  for (final a in attempts) {
+    final audio = a.denoise ? '-af "$kDenoiseFilter" ' : '';
+    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} '
+        '-i "$videoPath" -f concat -safe 0 -i "$listPath" '
+        '-filter_complex "$filter" -map "[v]" -map 0:a? ${a.video} '
+        '$audio-c:a aac -b:a 128k -movflags +faststart "$outPath"';
     final done = Completer<bool>();
     final tail = <String>[];
     var lastTick = DateTime.now();
     var stalled = false;
-    onInfo('انکودر ${enc.label}: در حال شروع...');
+    onInfo('انکودر ${a.label}: در حال شروع...');
 
     FFmpegKit.executeAsync(
       cmd,
@@ -70,16 +81,16 @@ Future<bool> burnOverlay({
           onProgress((t / totalMs).clamp(0.0, 1.0).toDouble());
         }
         final speed = stats.getSpeed().toStringAsFixed(2);
-        onInfo('انکودر ${enc.label}\n'
+        onInfo('انکودر ${a.label}\n'
             'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر');
       },
     );
 
     final watchdog = Timer.periodic(const Duration(seconds: 5), (_) {
       final idle = DateTime.now().difference(lastTick).inSeconds;
-      if (idle > enc.stallSeconds && !stalled && !done.isCompleted) {
+      if (idle > a.stall && !stalled && !done.isCompleted) {
         stalled = true;
-        onInfo('انکودر ${enc.label} پاسخ نمی‌دهد؛ انکودر بعدی امتحان می‌شود...');
+        onInfo('انکودر ${a.label} پاسخ نمی‌دهد؛ مورد بعدی امتحان می‌شود...');
         FFmpegKit.cancel();
         Future<void>.delayed(const Duration(seconds: 5), () {
           if (!done.isCompleted) done.complete(false);
@@ -88,7 +99,7 @@ Future<bool> burnOverlay({
     });
     final ok = await done.future;
     watchdog.cancel();
-    if (ok) return enc == encoders.first;
+    if (ok) return a.hardware;
     lastTail = tail.join('\n');
     if (isCancelled()) throw const EngineException('لغو شد.');
   }

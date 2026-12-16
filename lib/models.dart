@@ -23,6 +23,8 @@ class SubtitleSegment {
   Duration end;
   String text;
   List<WordTiming> words;
+  String? original;
+  List<WordTiming>? originalWords;
 }
 
 abstract class SpeechEngine {

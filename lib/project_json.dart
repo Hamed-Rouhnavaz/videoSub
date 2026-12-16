@@ -16,6 +16,7 @@ List<Map<String, dynamic>> segmentsToJson(List<SubtitleSegment> list) {
         'start': _ms(s.start),
         'end': _ms(s.end),
         'text': s.text,
+        'orig': s.original,
         'words': [
           for (final w in s.words)
             {'t': w.text, 's': _ms(w.start), 'e': _ms(w.end)},
@@ -33,12 +34,14 @@ List<SubtitleSegment> segmentsFromJson(Object? raw) {
       final wm = w as Map<String, dynamic>;
       words.add(WordTiming(wm['t'] as String, _dur(wm['s']), _dur(wm['e'])));
     }
-    out.add(SubtitleSegment(
+    final seg = SubtitleSegment(
       _dur(m['start']),
       _dur(m['end']),
       m['text'] as String,
       words,
-    ));
+    );
+    seg.original = m['orig'] as String?;
+    out.add(seg);
   }
   return out;
 }

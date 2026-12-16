@@ -14,6 +14,8 @@ class Pipeline extends ChangeNotifier {
   final WhisperEngine whisper = WhisperEngine();
   final GroqEngine groq = GroqEngine();
   bool useOnline = true;
+  bool denoise = false;
+  bool denoiseUsed = false;
   SpeechEngine get engine => useOnline ? groq : whisper;
   final List<SubtitleSegment> segments = [];
   final Stopwatch clock = Stopwatch();
