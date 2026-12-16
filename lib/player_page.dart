@@ -91,6 +91,23 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _editSegmentStyle(SubtitleSegment s) async {
+    final custom = (s.style ?? widget.pipeline.style).copy();
+    s.style = custom;
+    await _vc.pause();
+    await _vc.seekTo(s.start + const Duration(milliseconds: 150));
+    if (!mounted) return;
+    await showStyleSheet(
+      context,
+      custom,
+      onReset: () {
+        s.style = null;
+        setState(() {});
+      },
+    );
+    if (mounted) setState(() {});
+  }
+
   void _undo() {
     final prev = widget.pipeline.history.pop();
     if (prev == null) return;
@@ -294,6 +311,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (r != null) {
       widget.pipeline.history.save(before);
       applyEditResult(_segs, s, r);
+      if (r.action == EditAction.style) await _editSegmentStyle(s);
     }
     _segs.sort((a, b) => a.start.compareTo(b.start));
     if (mounted) setState(() {});

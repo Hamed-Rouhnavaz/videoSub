@@ -7,6 +7,7 @@ import 'sticker_store.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_style.dart';
 import 'word_display.dart';
+import 'word_mode.dart';
 
 class VideoWithSubtitles extends StatelessWidget {
   const VideoWithSubtitles({
@@ -29,24 +30,36 @@ class VideoWithSubtitles extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.45;
+    final custom = segment?.style;
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: AspectRatio(
           aspectRatio: controller.value.aspectRatio,
           child: ListenableBuilder(
-            listenable: Listenable.merge([style, position]),
-            builder: (context, _) => Stack(
-              children: [
-                VideoPlayer(controller),
-                StickerLayer(store: stickers, position: position),
-                SubtitleOverlay(
-                  text: displayText(segment, position.value, style.wordMode),
-                  style: style,
-                  onTap: onTapSubtitle,
-                ),
-              ],
-            ),
+            listenable: Listenable.merge([
+              style,
+              position,
+              ?custom,
+            ]),
+            builder: (context, _) {
+              final eff = custom ?? style;
+              final shown = displayText(segment, position.value, eff.wordMode);
+              final id = segment == null ? 0 : identityHashCode(segment);
+              final word = eff.wordMode == WordMode.single ? shown : '';
+              return Stack(
+                children: [
+                  VideoPlayer(controller),
+                  StickerLayer(store: stickers, position: position),
+                  SubtitleOverlay(
+                    text: shown,
+                    style: eff,
+                    animKey: '$id|$word',
+                    onTap: onTapSubtitle,
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),

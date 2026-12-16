@@ -1,7 +1,7 @@
 import 'models.dart';
 import 'word_display.dart';
 
-enum EditAction { save, delete, split, merge }
+enum EditAction { save, delete, split, merge, style }
 
 class EditResult {
   const EditResult(this.action, {this.left = '', this.right = ''});
@@ -29,6 +29,8 @@ void applyEditResult(
       _mergeWithNext(list, s);
     case EditAction.split:
       _split(list, s, r.left, r.right);
+    case EditAction.style:
+      break;
   }
 }
 
@@ -87,6 +89,8 @@ void _split(
     rebuildWords(first);
     rebuildWords(second);
   }
+  first.style = s.style?.copy();
+  second.style = s.style?.copy();
   list
     ..removeAt(i)
     ..insertAll(i, [first, second]);

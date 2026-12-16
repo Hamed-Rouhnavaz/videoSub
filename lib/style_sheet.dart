@@ -4,10 +4,15 @@ import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
 import 'style_presets.dart';
+import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
 import 'word_mode.dart';
 
-Future<void> showStyleSheet(BuildContext context, SubtitleStyle style) {
+Future<void> showStyleSheet(
+  BuildContext context,
+  SubtitleStyle style, {
+  VoidCallback? onReset,
+}) {
   final maxHeight = MediaQuery.of(context).size.height * 0.45;
   return showModalBottomSheet<void>(
     context: context,
@@ -16,15 +21,16 @@ Future<void> showStyleSheet(BuildContext context, SubtitleStyle style) {
     constraints: BoxConstraints(maxHeight: maxHeight),
     builder: (_) => ListenableBuilder(
       listenable: style,
-      builder: (context, _) => _StyleSheet(style: style),
+      builder: (context, _) => _StyleSheet(style: style, onReset: onReset),
     ),
   );
 }
 
 class _StyleSheet extends StatelessWidget {
-  const _StyleSheet({required this.style});
+  const _StyleSheet({required this.style, this.onReset});
 
   final SubtitleStyle style;
+  final VoidCallback? onReset;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +40,14 @@ class _StyleSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (onReset != null)
+              TextButton(
+                onPressed: () {
+                  onReset!();
+                  Navigator.of(context).pop();
+                },
+                child: const Text('استفاده از استایل کلی'),
+              ),
             const Text('قالب آماده'),
             const SizedBox(height: 8),
             Wrap(
@@ -75,6 +89,21 @@ class _StyleSheet extends StatelessWidget {
               selected: {style.wordMode},
               onSelectionChanged: (s) =>
                   style.update(() => style.wordMode = s.first),
+            ),
+            const SizedBox(height: 8),
+            const Text('انیمیشن ورود'),
+            const SizedBox(height: 8),
+            SegmentedButton<SubtitleAnim>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: SubtitleAnim.none, label: Text('بدون')),
+                ButtonSegment(value: SubtitleAnim.fade, label: Text('محو')),
+                ButtonSegment(value: SubtitleAnim.pop, label: Text('پاپ')),
+                ButtonSegment(value: SubtitleAnim.slide, label: Text('لغزش')),
+              ],
+              selected: {style.anim},
+              onSelectionChanged: (s) =>
+                  style.update(() => style.anim = s.first),
             ),
             LabeledSlider(
               label: 'اندازه',

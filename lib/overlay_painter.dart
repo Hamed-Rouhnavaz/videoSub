@@ -3,11 +3,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
-import 'text_direction.dart';
 import 'sticker_item.dart';
+import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
+import 'text_direction.dart';
 
 /// Draws one overlay frame (stickers and subtitle) like the preview does.
+/// [anim] is how far the entry animation is (0 = just appeared, 1 = done).
 void paintOverlay(
   Canvas canvas,
   Size size,
@@ -15,16 +17,23 @@ void paintOverlay(
   String? text,
   List<StickerItem> stickers,
   Map<String, ui.Image> images,
+  double anim,
 ) {
   for (final s in stickers) {
     _paintSticker(canvas, size, s, images);
   }
   if (text != null && text.isNotEmpty) {
-    _paintSubtitle(canvas, size, style, text);
+    _paintSubtitle(canvas, size, style, text, anim);
   }
 }
 
-void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) {
+void _paintSubtitle(
+  Canvas canvas,
+  Size size,
+  SubtitleStyle style,
+  String text,
+  double anim,
+) {
   final fs = size.width * style.sizeFactor;
   final padH = fs * 0.6;
   final padV = fs * 0.25;
@@ -47,6 +56,22 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   final h = fill.height + padV * 2;
   final left = (size.width - w) / 2;
   final top = size.height - size.height * style.bottomFraction - h;
+  final e = Curves.easeOutCubic.transform(anim.clamp(0.0, 1.0).toDouble());
+  final fx = animEffect(style.anim, e);
+
+  canvas.save();
+  canvas.translate(left + w / 2, top + h / 2 + fx.dy * fs * 2);
+  canvas.scale(fx.scale);
+  canvas.translate(-(left + w / 2), -(top + h / 2));
+  final faded = fx.opacity < 0.999;
+  if (faded) {
+    canvas.saveLayer(
+      Rect.fromLTWH(left - fs, top - fs, w + fs * 2, h + fs * 2),
+      Paint()
+        ..color = Color.fromARGB((fx.opacity * 255).round(), 255, 255, 255),
+    );
+  }
+
   final box = RRect.fromRectAndRadius(
     Rect.fromLTWH(left, top, w, h),
     Radius.circular(fs * 0.3),
@@ -69,6 +94,9 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
     )).paint(canvas, at);
   }
   fill.paint(canvas, at);
+
+  if (faded) canvas.restore();
+  canvas.restore();
 }
 
 void _paintSticker(

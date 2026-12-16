@@ -500,7 +500,13 @@ class Autosaver with WidgetsBindingObserver {
   int _fingerprint() {
     var h = Object.hash(p.trimStartMs, p.trimEndMs, p.segments.length);
     for (final s in p.segments) {
-      h = Object.hash(h, s.start.inMilliseconds, s.end.inMilliseconds, s.text);
+      h = Object.hash(
+        h,
+        s.start.inMilliseconds,
+        s.end.inMilliseconds,
+        s.text,
+        s.style?.signature,
+      );
     }
     for (final k in p.stickers.items) {
       h = Object.hash(
@@ -529,6 +535,7 @@ class Autosaver with WidgetsBindingObserver {
       st.wordMode.index,
       st.highlightColor.toARGB32(),
     );
+    h = Object.hash(h, st.anim.index);
     return h;
   }
 
@@ -775,6 +782,11 @@ class _EditDialogState extends State<_EditDialog> {
     Navigator.of(context).pop(const EditResult(EditAction.save));
   }
 
+  void _style() {
+    _apply(_text.text.trim());
+    Navigator.of(context).pop(const EditResult(EditAction.style));
+  }
+
   void _merge() {
     _apply(_text.text.trim());
     Navigator.of(context).pop(const EditResult(EditAction.merge));
@@ -821,6 +833,11 @@ class _EditDialogState extends State<_EditDialog> {
                   onPressed: _split,
                   icon: const Icon(Icons.call_split),
                   label: const Text('جدا کردن'),
+                ),
+                TextButton.icon(
+                  onPressed: _style,
+                  icon: const Icon(Icons.palette),
+                  label: const Text('استایل این زیرنویس'),
                 ),
                 TextButton.icon(
                   onPressed: _merge,
@@ -2103,6 +2120,8 @@ Future<void> downloadFile({
 }
 
 # ===== lib/models.dart =====
+import 'subtitle_style.dart';
+
 class EngineException implements Exception {
   const EngineException(this.message);
 
@@ -2130,6 +2149,7 @@ class SubtitleSegment {
   List<WordTiming> words;
   String? original;
   List<WordTiming>? originalWords;
+  SubtitleStyle? style;
 }
 
 abstract class SpeechEngine {
@@ -2151,11 +2171,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
-import 'text_direction.dart';
 import 'sticker_item.dart';
+import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
+import 'text_direction.dart';
 
 /// Draws one overlay frame (stickers and subtitle) like the preview does.
+/// [anim] is how far the entry animation is (0 = just appeared, 1 = done).
 void paintOverlay(
   Canvas canvas,
   Size size,
@@ -2163,16 +2185,23 @@ void paintOverlay(
   String? text,
   List<StickerItem> stickers,
   Map<String, ui.Image> images,
+  double anim,
 ) {
   for (final s in stickers) {
     _paintSticker(canvas, size, s, images);
   }
   if (text != null && text.isNotEmpty) {
-    _paintSubtitle(canvas, size, style, text);
+    _paintSubtitle(canvas, size, style, text, anim);
   }
 }
 
-void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) {
+void _paintSubtitle(
+  Canvas canvas,
+  Size size,
+  SubtitleStyle style,
+  String text,
+  double anim,
+) {
   final fs = size.width * style.sizeFactor;
   final padH = fs * 0.6;
   final padV = fs * 0.25;
@@ -2195,6 +2224,22 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
   final h = fill.height + padV * 2;
   final left = (size.width - w) / 2;
   final top = size.height - size.height * style.bottomFraction - h;
+  final e = Curves.easeOutCubic.transform(anim.clamp(0.0, 1.0).toDouble());
+  final fx = animEffect(style.anim, e);
+
+  canvas.save();
+  canvas.translate(left + w / 2, top + h / 2 + fx.dy * fs * 2);
+  canvas.scale(fx.scale);
+  canvas.translate(-(left + w / 2), -(top + h / 2));
+  final faded = fx.opacity < 0.999;
+  if (faded) {
+    canvas.saveLayer(
+      Rect.fromLTWH(left - fs, top - fs, w + fs * 2, h + fs * 2),
+      Paint()
+        ..color = Color.fromARGB((fx.opacity * 255).round(), 255, 255, 255),
+    );
+  }
+
   final box = RRect.fromRectAndRadius(
     Rect.fromLTWH(left, top, w, h),
     Radius.circular(fs * 0.3),
@@ -2217,6 +2262,9 @@ void _paintSubtitle(Canvas canvas, Size size, SubtitleStyle style, String text) 
     )).paint(canvas, at);
   }
   fill.paint(canvas, at);
+
+  if (faded) canvas.restore();
+  canvas.restore();
 }
 
 void _paintSticker(
@@ -2320,7 +2368,7 @@ Future<void> _renderPng(
 ) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  paintOverlay(canvas, size, style, s.text, s.stickers, images);
+  paintOverlay(canvas, size, s.style, s.text, s.stickers, images, s.anim);
   final picture = recorder.endRecording();
   final img = await picture.toImage(size.width.round(), size.height.round());
   final data = await img.toByteData(format: ui.ImageByteFormat.png);
@@ -2345,23 +2393,36 @@ Future<Map<String, ui.Image>> _loadImages(List<OverlaySlice> states) async {
 # ===== lib/overlay_timeline.dart =====
 import 'models.dart';
 import 'sticker_item.dart';
+import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
 import 'word_display.dart';
 import 'word_mode.dart';
 
 /// What is on screen during [startMs, startMs + durationMs) of the output.
 class OverlaySlice {
-  const OverlaySlice(this.startMs, this.durationMs, this.text, this.stickers);
+  const OverlaySlice(
+    this.startMs,
+    this.durationMs,
+    this.text,
+    this.stickers,
+    this.style,
+    this.anim,
+  );
 
   final int startMs;
   final int durationMs;
   final String? text;
   final List<StickerItem> stickers;
+  final SubtitleStyle style;
+  final double anim;
 
   bool get isBlank => (text ?? '').isEmpty && stickers.isEmpty;
 
-  String get key =>
-      '${text ?? ''}|${stickers.map((s) => identityHashCode(s)).join(',')}';
+  String get key {
+    final ids = stickers.map((s) => identityHashCode(s)).join(',');
+    final look = (text ?? '').isEmpty ? '' : '${style.signature}|$anim';
+    return '${text ?? ''}|$ids|$look';
+  }
 }
 
 /// Builds the overlay timeline for the video range [startMs, endMs). Times
@@ -2374,23 +2435,38 @@ List<OverlaySlice> buildTimeline({
   required int endMs,
 }) {
   final points = <int>{startMs, endMs};
-  void add(Duration d) {
-    final ms = d.inMilliseconds;
+  void add(int ms) {
     if (ms > startMs && ms < endMs) points.add(ms);
   }
 
+  void addAnim(int from) {
+    for (var k = 1; k <= kAnimSteps.length; k++) {
+      add(from + k * kAnimStepMs);
+    }
+  }
+
   for (final s in segments) {
-    add(s.start);
-    add(s.end);
-    if (style.wordMode != WordMode.full) {
+    final eff = s.style ?? style;
+    add(s.start.inMilliseconds);
+    add(s.end.inMilliseconds);
+    if (eff.wordMode != WordMode.full) {
       for (final w in s.words) {
-        add(w.start);
+        add(w.start.inMilliseconds);
+      }
+    }
+    if (eff.anim != SubtitleAnim.none) {
+      if (eff.wordMode == WordMode.single && s.words.isNotEmpty) {
+        for (final w in s.words) {
+          addAnim(w.start.inMilliseconds);
+        }
+      } else {
+        addAnim(s.start.inMilliseconds);
       }
     }
   }
   for (final k in stickers) {
-    add(k.start);
-    add(k.end);
+    add(k.start.inMilliseconds);
+    add(k.end.inMilliseconds);
   }
 
   final times = points.toList()..sort();
@@ -2399,11 +2475,26 @@ List<OverlaySlice> buildTimeline({
     final t = Duration(milliseconds: times[i]);
     final idx = segments.indexWhere((s) => t >= s.start && t < s.end);
     final seg = idx >= 0 ? segments[idx] : null;
+    final eff = seg?.style ?? style;
+
+    var anim = 1.0;
+    if (eff.anim != SubtitleAnim.none) {
+      final a0 = animStart(seg, t, eff.wordMode);
+      if (a0 != null) {
+        final el = (t - a0).inMilliseconds;
+        if (el >= 0 && el < kAnimStepMs * kAnimSteps.length) {
+          anim = kAnimSteps[el ~/ kAnimStepMs];
+        }
+      }
+    }
+
     final next = OverlaySlice(
       times[i] - startMs,
       times[i + 1] - times[i],
-      displayText(seg, t, style.wordMode),
+      displayText(seg, t, eff.wordMode),
       stickers.where((k) => k.visibleAt(t)).toList(),
+      eff,
+      anim,
     );
     if (out.isNotEmpty && out.last.key == next.key) {
       final p = out.removeLast();
@@ -2412,6 +2503,8 @@ List<OverlaySlice> buildTimeline({
         p.durationMs + next.durationMs,
         p.text,
         p.stickers,
+        p.style,
+        p.anim,
       ));
     } else {
       out.add(next);
@@ -2772,6 +2865,23 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _editSegmentStyle(SubtitleSegment s) async {
+    final custom = (s.style ?? widget.pipeline.style).copy();
+    s.style = custom;
+    await _vc.pause();
+    await _vc.seekTo(s.start + const Duration(milliseconds: 150));
+    if (!mounted) return;
+    await showStyleSheet(
+      context,
+      custom,
+      onReset: () {
+        s.style = null;
+        setState(() {});
+      },
+    );
+    if (mounted) setState(() {});
+  }
+
   void _undo() {
     final prev = widget.pipeline.history.pop();
     if (prev == null) return;
@@ -2975,6 +3085,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (r != null) {
       widget.pipeline.history.save(before);
       applyEditResult(_segs, s, r);
+      if (r.action == EditAction.style) await _editSegmentStyle(s);
     }
     _segs.sort((a, b) => a.start.compareTo(b.start));
     if (mounted) setState(() {});
@@ -3216,6 +3327,7 @@ import 'dart:ui' show Color;
 import 'models.dart';
 import 'sticker_item.dart';
 import 'subtitle_style.dart';
+import 'subtitle_anim.dart';
 import 'word_mode.dart';
 
 int _ms(Duration d) => d.inMilliseconds;
@@ -3230,6 +3342,7 @@ List<Map<String, dynamic>> segmentsToJson(List<SubtitleSegment> list) {
         'end': _ms(s.end),
         'text': s.text,
         'orig': s.original,
+        'style': s.style == null ? null : styleToJson(s.style!),
         'words': [
           for (final w in s.words)
             {'t': w.text, 's': _ms(w.start), 'e': _ms(w.end)},
@@ -3254,6 +3367,12 @@ List<SubtitleSegment> segmentsFromJson(Object? raw) {
       words,
     );
     seg.original = m['orig'] as String?;
+    final rawStyle = m['style'];
+    if (rawStyle != null) {
+      final custom = SubtitleStyle();
+      applyStyleJson(custom, rawStyle);
+      seg.style = custom;
+    }
     out.add(seg);
   }
   return out;
@@ -3306,6 +3425,7 @@ Map<String, dynamic> styleToJson(SubtitleStyle s) {
     'bottom': s.bottomFraction,
     'mode': s.wordMode.name,
     'hl': s.highlightColor.toARGB32(),
+    'anim': s.anim.name,
   };
 }
 
@@ -3320,6 +3440,10 @@ void applyStyleJson(SubtitleStyle s, Object? raw) {
   s.outline = m['outline'] as bool? ?? s.outline;
   s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
   s.highlightColor = Color((m['hl'] as int?) ?? s.highlightColor.toARGB32());
+  s.anim = SubtitleAnim.values.firstWhere(
+    (e) => e.name == m['anim'],
+    orElse: () => SubtitleAnim.none,
+  );
   s.wordMode = WordMode.values.firstWhere(
     (e) => e.name == m['mode'],
     orElse: () => WordMode.full,
@@ -3603,7 +3727,7 @@ class SegmentList extends StatelessWidget {
 import 'models.dart';
 import 'word_display.dart';
 
-enum EditAction { save, delete, split, merge }
+enum EditAction { save, delete, split, merge, style }
 
 class EditResult {
   const EditResult(this.action, {this.left = '', this.right = ''});
@@ -3631,6 +3755,8 @@ void applyEditResult(
       _mergeWithNext(list, s);
     case EditAction.split:
       _split(list, s, r.left, r.right);
+    case EditAction.style:
+      break;
   }
 }
 
@@ -3689,6 +3815,8 @@ void _split(
     rebuildWords(first);
     rebuildWords(second);
   }
+  first.style = s.style?.copy();
+  second.style = s.style?.copy();
   list
     ..removeAt(i)
     ..insertAll(i, [first, second]);
@@ -4354,10 +4482,15 @@ import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
 import 'style_presets.dart';
+import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
 import 'word_mode.dart';
 
-Future<void> showStyleSheet(BuildContext context, SubtitleStyle style) {
+Future<void> showStyleSheet(
+  BuildContext context,
+  SubtitleStyle style, {
+  VoidCallback? onReset,
+}) {
   final maxHeight = MediaQuery.of(context).size.height * 0.45;
   return showModalBottomSheet<void>(
     context: context,
@@ -4366,15 +4499,16 @@ Future<void> showStyleSheet(BuildContext context, SubtitleStyle style) {
     constraints: BoxConstraints(maxHeight: maxHeight),
     builder: (_) => ListenableBuilder(
       listenable: style,
-      builder: (context, _) => _StyleSheet(style: style),
+      builder: (context, _) => _StyleSheet(style: style, onReset: onReset),
     ),
   );
 }
 
 class _StyleSheet extends StatelessWidget {
-  const _StyleSheet({required this.style});
+  const _StyleSheet({required this.style, this.onReset});
 
   final SubtitleStyle style;
+  final VoidCallback? onReset;
 
   @override
   Widget build(BuildContext context) {
@@ -4384,6 +4518,14 @@ class _StyleSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (onReset != null)
+              TextButton(
+                onPressed: () {
+                  onReset!();
+                  Navigator.of(context).pop();
+                },
+                child: const Text('استفاده از استایل کلی'),
+              ),
             const Text('قالب آماده'),
             const SizedBox(height: 8),
             Wrap(
@@ -4425,6 +4567,21 @@ class _StyleSheet extends StatelessWidget {
               selected: {style.wordMode},
               onSelectionChanged: (s) =>
                   style.update(() => style.wordMode = s.first),
+            ),
+            const SizedBox(height: 8),
+            const Text('انیمیشن ورود'),
+            const SizedBox(height: 8),
+            SegmentedButton<SubtitleAnim>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: SubtitleAnim.none, label: Text('بدون')),
+                ButtonSegment(value: SubtitleAnim.fade, label: Text('محو')),
+                ButtonSegment(value: SubtitleAnim.pop, label: Text('پاپ')),
+                ButtonSegment(value: SubtitleAnim.slide, label: Text('لغزش')),
+              ],
+              selected: {style.anim},
+              onSelectionChanged: (s) =>
+                  style.update(() => style.anim = s.first),
             ),
             LabeledSlider(
               label: 'اندازه',
@@ -4486,9 +4643,42 @@ class _StyleSheet extends StatelessWidget {
   }
 }
 
+# ===== lib/subtitle_anim.dart =====
+/// How a subtitle appears on screen.
+enum SubtitleAnim { none, fade, pop, slide }
+
+/// In the exported video the animation is drawn in four steps of 45 ms.
+const int kAnimStepMs = 45;
+const List<double> kAnimSteps = [0.15, 0.45, 0.75, 0.95];
+
+class AnimEffect {
+  const AnimEffect(this.opacity, this.scale, this.dy);
+
+  final double opacity;
+  final double scale;
+
+  /// Vertical offset in units of two font sizes (positive = lower).
+  final double dy;
+}
+
+/// [e] goes from 0 (just appeared) to 1 (finished).
+AnimEffect animEffect(SubtitleAnim a, double e) {
+  switch (a) {
+    case SubtitleAnim.none:
+      return const AnimEffect(1, 1, 0);
+    case SubtitleAnim.fade:
+      return AnimEffect(e, 1, 0);
+    case SubtitleAnim.pop:
+      return AnimEffect(e, 0.7 + 0.3 * e, 0);
+    case SubtitleAnim.slide:
+      return AnimEffect(e, 1, (1 - e) * 0.8);
+  }
+}
+
 # ===== lib/subtitle_overlay.dart =====
 import 'package:flutter/material.dart';
 
+import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
 import 'subtitle_text.dart';
 
@@ -4497,11 +4687,15 @@ class SubtitleOverlay extends StatelessWidget {
     super.key,
     required this.text,
     required this.style,
+    required this.animKey,
     required this.onTap,
   });
 
   final String? text;
   final SubtitleStyle style;
+
+  /// The entry animation starts again whenever this value changes.
+  final String animKey;
   final VoidCallback onTap;
 
   @override
@@ -4511,6 +4705,27 @@ class SubtitleOverlay extends StatelessWidget {
     return Positioned.fill(
       child: LayoutBuilder(
         builder: (context, c) {
+          final fs = c.maxWidth * style.sizeFactor;
+          Widget content = SubtitleText(text: t, style: style, fontSize: fs);
+          if (style.anim != SubtitleAnim.none) {
+            content = TweenAnimationBuilder<double>(
+              key: ValueKey(animKey),
+              tween: Tween<double>(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              builder: (context, e, child) {
+                final fx = animEffect(style.anim, e);
+                return Opacity(
+                  opacity: fx.opacity.clamp(0.0, 1.0).toDouble(),
+                  child: Transform.translate(
+                    offset: Offset(0, fx.dy * fs * 2),
+                    child: Transform.scale(scale: fx.scale, child: child),
+                  ),
+                );
+              },
+              child: content,
+            );
+          }
           return Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
@@ -4519,14 +4734,7 @@ class SubtitleOverlay extends StatelessWidget {
                 right: 8,
                 bottom: c.maxHeight * style.bottomFraction,
               ),
-              child: GestureDetector(
-                onTap: onTap,
-                child: SubtitleText(
-                  text: t,
-                  style: style,
-                  fontSize: c.maxWidth * style.sizeFactor,
-                ),
-              ),
+              child: GestureDetector(onTap: onTap, child: content),
             ),
           );
         },
@@ -4538,6 +4746,7 @@ class SubtitleOverlay extends StatelessWidget {
 # ===== lib/subtitle_style.dart =====
 import 'package:flutter/material.dart';
 
+import 'subtitle_anim.dart';
 import 'word_mode.dart';
 
 /// Look of the subtitles. Sizes are fractions of the video size so the same
@@ -4552,12 +4761,43 @@ class SubtitleStyle extends ChangeNotifier {
   bool outline = false;
   WordMode wordMode = WordMode.full;
   Color highlightColor = const Color(0xFFFFEB3B);
+  SubtitleAnim anim = SubtitleAnim.none;
   double bottomFraction = 0.06;
 
   void update(VoidCallback change) {
     change();
     notifyListeners();
   }
+
+  SubtitleStyle copy() {
+    return SubtitleStyle()
+      ..fontFamily = fontFamily
+      ..sizeFactor = sizeFactor
+      ..textColor = textColor
+      ..bgColor = bgColor
+      ..bgOpacity = bgOpacity
+      ..bold = bold
+      ..outline = outline
+      ..wordMode = wordMode
+      ..highlightColor = highlightColor
+      ..anim = anim
+      ..bottomFraction = bottomFraction;
+  }
+
+  /// Changes whenever something that affects the look changes.
+  String get signature => [
+        fontFamily,
+        sizeFactor,
+        textColor.toARGB32(),
+        bgColor.toARGB32(),
+        bgOpacity,
+        bold,
+        outline,
+        wordMode.index,
+        highlightColor.toARGB32(),
+        anim.index,
+        bottomFraction,
+      ].join('|');
 
   TextStyle textStyle(double size) {
     return TextStyle(
@@ -5121,6 +5361,7 @@ SubtitleSegment _copyOne(SubtitleSegment s) {
   c.original = s.original;
   final ow = s.originalWords;
   c.originalWords = ow == null ? null : _copyWords(ow);
+  c.style = s.style?.copy();
   return c;
 }
 
@@ -5266,6 +5507,7 @@ import 'sticker_store.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_style.dart';
 import 'word_display.dart';
+import 'word_mode.dart';
 
 class VideoWithSubtitles extends StatelessWidget {
   const VideoWithSubtitles({
@@ -5288,24 +5530,36 @@ class VideoWithSubtitles extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.45;
+    final custom = segment?.style;
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: AspectRatio(
           aspectRatio: controller.value.aspectRatio,
           child: ListenableBuilder(
-            listenable: Listenable.merge([style, position]),
-            builder: (context, _) => Stack(
-              children: [
-                VideoPlayer(controller),
-                StickerLayer(store: stickers, position: position),
-                SubtitleOverlay(
-                  text: displayText(segment, position.value, style.wordMode),
-                  style: style,
-                  onTap: onTapSubtitle,
-                ),
-              ],
-            ),
+            listenable: Listenable.merge([
+              style,
+              position,
+              ?custom,
+            ]),
+            builder: (context, _) {
+              final eff = custom ?? style;
+              final shown = displayText(segment, position.value, eff.wordMode);
+              final id = segment == null ? 0 : identityHashCode(segment);
+              final word = eff.wordMode == WordMode.single ? shown : '';
+              return Stack(
+                children: [
+                  VideoPlayer(controller),
+                  StickerLayer(store: stickers, position: position),
+                  SubtitleOverlay(
+                    text: shown,
+                    style: eff,
+                    animKey: '$id|$word',
+                    onTap: onTapSubtitle,
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -5471,6 +5725,19 @@ String? displayText(SubtitleSegment? s, Duration pos, WordMode mode) {
   if (last < 0) return null;
   if (mode == WordMode.single) return s.words[last].text;
   return s.words.take(last + 1).map((w) => w.text).join(' ');
+}
+
+/// When the animation of the text shown at [pos] began.
+Duration? animStart(SubtitleSegment? s, Duration pos, WordMode mode) {
+  if (s == null) return null;
+  if (mode == WordMode.single && s.words.isNotEmpty) {
+    Duration? start;
+    for (final w in s.words) {
+      if (w.start <= pos) start = w.start;
+    }
+    return start;
+  }
+  return s.start;
 }
 
 String _highlighted(List<WordTiming> words, int current) {

@@ -18,7 +18,13 @@ class Autosaver with WidgetsBindingObserver {
   int _fingerprint() {
     var h = Object.hash(p.trimStartMs, p.trimEndMs, p.segments.length);
     for (final s in p.segments) {
-      h = Object.hash(h, s.start.inMilliseconds, s.end.inMilliseconds, s.text);
+      h = Object.hash(
+        h,
+        s.start.inMilliseconds,
+        s.end.inMilliseconds,
+        s.text,
+        s.style?.signature,
+      );
     }
     for (final k in p.stickers.items) {
       h = Object.hash(
@@ -47,6 +53,7 @@ class Autosaver with WidgetsBindingObserver {
       st.wordMode.index,
       st.highlightColor.toARGB32(),
     );
+    h = Object.hash(h, st.anim.index);
     return h;
   }
 

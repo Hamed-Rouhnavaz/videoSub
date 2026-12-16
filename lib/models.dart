@@ -1,3 +1,5 @@
+import 'subtitle_style.dart';
+
 class EngineException implements Exception {
   const EngineException(this.message);
 
@@ -25,6 +27,7 @@ class SubtitleSegment {
   List<WordTiming> words;
   String? original;
   List<WordTiming>? originalWords;
+  SubtitleStyle? style;
 }
 
 abstract class SpeechEngine {

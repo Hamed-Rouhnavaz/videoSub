@@ -40,6 +40,19 @@ String? displayText(SubtitleSegment? s, Duration pos, WordMode mode) {
   return s.words.take(last + 1).map((w) => w.text).join(' ');
 }
 
+/// When the animation of the text shown at [pos] began.
+Duration? animStart(SubtitleSegment? s, Duration pos, WordMode mode) {
+  if (s == null) return null;
+  if (mode == WordMode.single && s.words.isNotEmpty) {
+    Duration? start;
+    for (final w in s.words) {
+      if (w.start <= pos) start = w.start;
+    }
+    return start;
+  }
+  return s.start;
+}
+
 String _highlighted(List<WordTiming> words, int current) {
   final parts = <String>[];
   for (var i = 0; i < words.length; i++) {

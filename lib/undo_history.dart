@@ -9,6 +9,7 @@ SubtitleSegment _copyOne(SubtitleSegment s) {
   c.original = s.original;
   final ow = s.originalWords;
   c.originalWords = ow == null ? null : _copyWords(ow);
+  c.style = s.style?.copy();
   return c;
 }
 

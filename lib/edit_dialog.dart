@@ -66,6 +66,11 @@ class _EditDialogState extends State<_EditDialog> {
     Navigator.of(context).pop(const EditResult(EditAction.save));
   }
 
+  void _style() {
+    _apply(_text.text.trim());
+    Navigator.of(context).pop(const EditResult(EditAction.style));
+  }
+
   void _merge() {
     _apply(_text.text.trim());
     Navigator.of(context).pop(const EditResult(EditAction.merge));
@@ -112,6 +117,11 @@ class _EditDialogState extends State<_EditDialog> {
                   onPressed: _split,
                   icon: const Icon(Icons.call_split),
                   label: const Text('جدا کردن'),
+                ),
+                TextButton.icon(
+                  onPressed: _style,
+                  icon: const Icon(Icons.palette),
+                  label: const Text('استایل این زیرنویس'),
                 ),
                 TextButton.icon(
                   onPressed: _merge,

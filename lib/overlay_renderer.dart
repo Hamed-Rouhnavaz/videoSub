@@ -62,7 +62,7 @@ Future<void> _renderPng(
 ) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  paintOverlay(canvas, size, style, s.text, s.stickers, images);
+  paintOverlay(canvas, size, s.style, s.text, s.stickers, images, s.anim);
   final picture = recorder.endRecording();
   final img = await picture.toImage(size.width.round(), size.height.round());
   final data = await img.toByteData(format: ui.ImageByteFormat.png);

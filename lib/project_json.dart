@@ -3,6 +3,7 @@ import 'dart:ui' show Color;
 import 'models.dart';
 import 'sticker_item.dart';
 import 'subtitle_style.dart';
+import 'subtitle_anim.dart';
 import 'word_mode.dart';
 
 int _ms(Duration d) => d.inMilliseconds;
@@ -17,6 +18,7 @@ List<Map<String, dynamic>> segmentsToJson(List<SubtitleSegment> list) {
         'end': _ms(s.end),
         'text': s.text,
         'orig': s.original,
+        'style': s.style == null ? null : styleToJson(s.style!),
         'words': [
           for (final w in s.words)
             {'t': w.text, 's': _ms(w.start), 'e': _ms(w.end)},
@@ -41,6 +43,12 @@ List<SubtitleSegment> segmentsFromJson(Object? raw) {
       words,
     );
     seg.original = m['orig'] as String?;
+    final rawStyle = m['style'];
+    if (rawStyle != null) {
+      final custom = SubtitleStyle();
+      applyStyleJson(custom, rawStyle);
+      seg.style = custom;
+    }
     out.add(seg);
   }
   return out;
@@ -93,6 +101,7 @@ Map<String, dynamic> styleToJson(SubtitleStyle s) {
     'bottom': s.bottomFraction,
     'mode': s.wordMode.name,
     'hl': s.highlightColor.toARGB32(),
+    'anim': s.anim.name,
   };
 }
 
@@ -107,6 +116,10 @@ void applyStyleJson(SubtitleStyle s, Object? raw) {
   s.outline = m['outline'] as bool? ?? s.outline;
   s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
   s.highlightColor = Color((m['hl'] as int?) ?? s.highlightColor.toARGB32());
+  s.anim = SubtitleAnim.values.firstWhere(
+    (e) => e.name == m['anim'],
+    orElse: () => SubtitleAnim.none,
+  );
   s.wordMode = WordMode.values.firstWhere(
     (e) => e.name == m['mode'],
     orElse: () => WordMode.full,
