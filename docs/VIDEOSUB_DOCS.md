@@ -138,3 +138,7 @@
 - ترجمه: translator.dart از Groq chat completions استفاده می‌کند (مدل‌ها به ترتیب openai/gpt-oss-120b و llama-3.3-70b-versatile و openai/gpt-oss-20b؛ در خطای مدل به بعدی می‌رود). دسته‌های ۲۰ خطی، خروجی JSON. متن اول در SubtitleSegment.original می‌ماند (و در project.json با کلید orig) تا restoreOriginals برگرداند. text_direction.dart جهت متن را بر اساس حروف عربی و فارسی تعیین می‌کند.
 - قالب‌های استایل: style_presets.dart. اسم و آیکون: tool/set_app_name.sh و tool/make_icon.py و flutter_launcher_icons.
 - کارهای بعدی: سرویس پیش‌زمینه برای ساخت ویدیو، انیمیشن ورود زیرنویس، استایل جدا برای هر زیرنویس، آزمایش ویدیوی طولانی.
+
+## ۱۹. گام ۲۰: سرویس پیش‌زمینه برای خروجی ویدیو
+
+- background_keeper.dart با بسته‌ی flutter_foreground_task هنگام خروجی ویدیو یک سرویس پیش‌زمینه و اعلان درصد پیشرفت نشان می‌دهد (شروع و پایان در ExportJob.run، به‌روزرسانی اعلان در _set فقط وقتی درصد عوض شود). در AndroidManifest.xml مجوزهای FOREGROUND_SERVICE و FOREGROUND_SERVICE_DATA_SYNC و POST_NOTIFICATIONS و WAKE_LOCK و تعریف سرویس ForegroundService با نوع dataSync اضافه شده است. API این بسته بین نسخه‌ها تغییر می‌کند؛ مشکل ساخت یا اجرا را اول در همین فایل و منیفست بررسی کنید.

@@ -44,6 +44,7 @@ dependencies:
   shared_preferences: ^2.5.6
   gal: ^3.0.1
   share_plus: ^13.3.1
+  flutter_foreground_task: ^11.0.3
 
 dev_dependencies:
   flutter_test:
@@ -276,6 +277,10 @@ flutter {
 # AndroidManifest.xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application
         android:label="Editak"
         android:name="${applicationName}"
@@ -307,6 +312,10 @@ flutter {
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+    <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"/>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -459,6 +468,57 @@ Future<ExtractedAudio> extractAudio(
 # ===== lib/audio_filters.dart =====
 /// FFmpeg audio filter that removes rumble and steady background noise.
 const String kDenoiseFilter = 'highpass=f=80,afftdn=nr=14:nf=-30';
+
+# ===== lib/background_keeper.dart =====
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+
+@pragma('vm:entry-point')
+void foregroundStartCallback() {}
+
+/// Keeps the app process alive (with a notification) during a long job.
+class BackgroundKeeper {
+  static bool _ready = false;
+
+  static void _init() {
+    if (_ready) return;
+    FlutterForegroundTask.init(
+      androidNotificationOptions: AndroidNotificationOptions(
+        channelId: 'videosub_export',
+        channelName: 'Video export',
+        channelDescription: 'Shows the progress of the video export',
+      ),
+      iosNotificationOptions: const IOSNotificationOptions(),
+      foregroundTaskOptions: ForegroundTaskOptions(
+        eventAction: ForegroundTaskEventAction.nothing(),
+      ),
+    );
+    _ready = true;
+  }
+
+  static Future<void> start(String text) async {
+    try {
+      _init();
+      await FlutterForegroundTask.requestNotificationPermission();
+      await FlutterForegroundTask.startService(
+        notificationTitle: 'videoSub',
+        notificationText: text,
+        callback: foregroundStartCallback,
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> update(String text) async {
+    try {
+      await FlutterForegroundTask.updateService(notificationText: text);
+    } catch (_) {}
+  }
+
+  static Future<void> stop() async {
+    try {
+      await FlutterForegroundTask.stopService();
+    } catch (_) {}
+  }
+}
 
 # ===== lib/chunk_planner.dart =====
 import 'frame_analysis.dart';
@@ -907,6 +967,7 @@ import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'background_keeper.dart';
 import 'export_quality.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
@@ -922,9 +983,16 @@ class ExportJob extends ChangeNotifier {
   bool running = true;
   bool cancelled = false;
 
+  int _lastPct = -1;
+
   void _set(String text, double p) {
     status = text;
     progress = p;
+    final pct = (p * 100).round();
+    if (pct != _lastPct) {
+      _lastPct = pct;
+      BackgroundKeeper.update('$text $pct٪');
+    }
     notifyListeners();
   }
 
@@ -946,6 +1014,7 @@ class ExportJob extends ChangeNotifier {
     required bool denoise,
   }) async {
     final totalMs = endMs - startMs;
+    await BackgroundKeeper.start('در حال آماده‌سازی...');
     try {
       if (totalMs <= 0) {
         throw const EngineException('بازه‌ی برش معتبر نیست.');
@@ -1017,6 +1086,7 @@ class ExportJob extends ChangeNotifier {
     } catch (e) {
       _set('خطا: $e', 0);
     }
+    await BackgroundKeeper.stop();
     running = false;
     notifyListeners();
   }

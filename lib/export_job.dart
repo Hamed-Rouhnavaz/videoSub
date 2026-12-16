@@ -8,6 +8,7 @@ import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'background_keeper.dart';
 import 'export_quality.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
@@ -23,9 +24,16 @@ class ExportJob extends ChangeNotifier {
   bool running = true;
   bool cancelled = false;
 
+  int _lastPct = -1;
+
   void _set(String text, double p) {
     status = text;
     progress = p;
+    final pct = (p * 100).round();
+    if (pct != _lastPct) {
+      _lastPct = pct;
+      BackgroundKeeper.update('$text $pct٪');
+    }
     notifyListeners();
   }
 
@@ -47,6 +55,7 @@ class ExportJob extends ChangeNotifier {
     required bool denoise,
   }) async {
     final totalMs = endMs - startMs;
+    await BackgroundKeeper.start('در حال آماده‌سازی...');
     try {
       if (totalMs <= 0) {
         throw const EngineException('بازه‌ی برش معتبر نیست.');
@@ -118,6 +127,7 @@ class ExportJob extends ChangeNotifier {
     } catch (e) {
       _set('خطا: $e', 0);
     }
+    await BackgroundKeeper.stop();
     running = false;
     notifyListeners();
   }
