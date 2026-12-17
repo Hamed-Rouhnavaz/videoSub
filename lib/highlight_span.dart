@@ -20,10 +20,12 @@ TextSpan buildSpan(String text, TextStyle base, Color highlight) {
     if (open > i) children.add(TextSpan(text: text.substring(i, open)));
     final close = text.indexOf(kHlClose, open);
     final end = close < 0 ? text.length : close;
-    children.add(TextSpan(
-      text: text.substring(open + 1, end),
-      style: TextStyle(color: highlight),
-    ));
+    children.add(
+      TextSpan(
+        text: text.substring(open + 1, end),
+        style: TextStyle(color: highlight),
+      ),
+    );
     i = close < 0 ? text.length : close + 1;
   }
   return TextSpan(style: base, children: children);

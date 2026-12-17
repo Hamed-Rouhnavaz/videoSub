@@ -7,8 +7,10 @@ const String kHlClose = '\uE001';
 
 /// Spreads word timings evenly over the segment, in proportion to length.
 void rebuildWords(SubtitleSegment s) {
-  final parts =
-      s.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final parts = s.text
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
   final total = parts.fold<int>(0, (a, w) => a + w.length);
   final ms = (s.end - s.start).inMilliseconds;
   final words = <WordTiming>[];
@@ -17,11 +19,13 @@ void rebuildWords(SubtitleSegment s) {
     final from = total == 0 ? 0 : ms * before ~/ total;
     before += w.length;
     final to = total == 0 ? 0 : ms * before ~/ total;
-    words.add(WordTiming(
-      w,
-      s.start + Duration(milliseconds: from),
-      s.start + Duration(milliseconds: to),
-    ));
+    words.add(
+      WordTiming(
+        w,
+        s.start + Duration(milliseconds: from),
+        s.start + Duration(milliseconds: to),
+      ),
+    );
   }
   s.words = words;
 }

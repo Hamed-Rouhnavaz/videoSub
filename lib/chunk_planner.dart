@@ -24,7 +24,8 @@ List<(int, int)> planBounds(int frames, List<(int, int)> runs, int maxSeconds) {
   while (start < frames) {
     var end = frames;
     if (frames - start > maxFrames) {
-      end = _pickCut(runs, start, preferMin, maxFrames) ??
+      end =
+          _pickCut(runs, start, preferMin, maxFrames) ??
           _pickCut(runs, start, hardMin, maxFrames) ??
           start + maxFrames;
     }

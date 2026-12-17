@@ -31,6 +31,7 @@ Future<bool> burnOverlay({
   required String outPath,
   required int width,
   required int height,
+  required bool pad,
   required int totalMs,
   required int startMs,
   required bool denoise,
@@ -41,7 +42,13 @@ Future<bool> burnOverlay({
   required void Function(double) onProgress,
   required void Function(String) onInfo,
 }) async {
-  final filter = '[0:v]scale=$width:$height[b];'
+  final fit = pad
+      ? 'scale=$width:$height:force_original_aspect_ratio=decrease,'
+            'pad=$width:$height:(ow-iw)/2:(oh-ih)/2'
+      : 'scale=$width:$height:force_original_aspect_ratio=increase,'
+            'crop=$width:$height';
+  final filter =
+      '[0:v]$fit,setsar=1[b];'
       '[b][1:v]overlay=0:0:eof_action=pass[v]';
   final hw = '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12';
   final sw = '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p';
@@ -54,7 +61,8 @@ Future<bool> burnOverlay({
   var lastTail = '';
   for (final a in attempts) {
     final audio = a.denoise ? '-af "$kDenoiseFilter" ' : '';
-    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} '
+    final cmd =
+        '-y -ss ${startMs / 1000} -t ${totalMs / 1000} '
         '-i "$videoPath" -f concat -safe 0 -i "$listPath" '
         '-filter_complex "$filter" -map "[v]" -map 0:a? ${a.video} '
         '$audio-c:a aac -b:a 128k -movflags +faststart "$outPath"';
@@ -81,8 +89,10 @@ Future<bool> burnOverlay({
           onProgress((t / totalMs).clamp(0.0, 1.0).toDouble());
         }
         final speed = stats.getSpeed().toStringAsFixed(2);
-        onInfo('انکودر ${a.label}\n'
-            'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر');
+        onInfo(
+          'انکودر ${a.label}\n'
+          'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر',
+        );
       },
     );
 

@@ -11,6 +11,7 @@ import 'export_picker.dart';
 import 'find_dialog.dart';
 import 'project_io.dart';
 import 'seek_bar.dart';
+import 'frame_presets.dart';
 import 'srt_share.dart';
 import 'timing_ops.dart';
 import 'translate_dialog.dart';
@@ -50,13 +51,19 @@ class _PlayerPageState extends State<PlayerPage> {
   void initState() {
     super.initState();
     _vc = VideoPlayerController.file(File(widget.pipeline.videoPath!));
-    _vc.initialize().then((_) {
-      if (!mounted) return;
-      setState(() => _ready = true);
-      _timer = Timer.periodic(const Duration(milliseconds: 120), (_) => _poll());
-    }).catchError((Object e) {
-      if (mounted) setState(() => _error = 'خطا در پخش ویدیو: $e');
-    });
+    _vc
+        .initialize()
+        .then((_) {
+          if (!mounted) return;
+          setState(() => _ready = true);
+          _timer = Timer.periodic(
+            const Duration(milliseconds: 120),
+            (_) => _poll(),
+          );
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _error = 'خطا در پخش ویدیو: $e');
+        });
   }
 
   @override
@@ -116,9 +123,8 @@ class _PlayerPageState extends State<PlayerPage> {
       ..clear()
       ..addAll(prev);
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تغییر برگردانده شد.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تغییر برگردانده شد.')));
   }
 
   Future<void> _replaceWord(String word) async {
@@ -131,9 +137,8 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     setState(() {});
     if (n != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n مورد جایگزین شد.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n مورد جایگزین شد.')));
     }
   }
 
@@ -167,9 +172,8 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     setState(() {});
     if (n != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n زیرنویس ترجمه شد.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n زیرنویس ترجمه شد.')));
     }
   }
 
@@ -177,9 +181,8 @@ class _PlayerPageState extends State<PlayerPage> {
     widget.pipeline.history.save(copySegments(_segs));
     restoreOriginals(_segs);
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('متن اصلی برگردانده شد.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('متن اصلی برگردانده شد.')));
   }
 
   Future<void> _togglePlay() async {
@@ -217,9 +220,8 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     setState(() {});
     if (n != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n مورد جایگزین شد.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n مورد جایگزین شد.')));
     }
   }
 
@@ -238,9 +240,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final n = fixTimings(_segs);
     if (n > 0) widget.pipeline.history.save(before);
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$n زیرنویس مرتب شد.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$n زیرنویس مرتب شد.')));
   }
 
   void _onMenu(String v) {
@@ -291,9 +292,8 @@ class _PlayerPageState extends State<PlayerPage> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطا در ارسال: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('خطا در ارسال: $e')));
     }
   }
 
@@ -344,7 +344,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cur = (_current >= 0 && _current < _segs.length) ? _segs[_current] : null;
+    final cur = (_current >= 0 && _current < _segs.length)
+        ? _segs[_current]
+        : null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('زیرنویس روی ویدیو'),
@@ -354,20 +356,27 @@ class _PlayerPageState extends State<PlayerPage> {
             icon: const Icon(Icons.undo),
           ),
           IconButton(
+            onPressed: () => showFramePicker(context),
+            icon: const Icon(Icons.aspect_ratio),
+          ),
+          IconButton(
             onPressed: _export,
             icon: const Icon(Icons.movie_creation),
           ),
-          IconButton(
-            onPressed: _openStyle,
-            icon: const Icon(Icons.palette),
-          ),
+          IconButton(onPressed: _openStyle, icon: const Icon(Icons.palette)),
           PopupMenuButton<String>(
             onSelected: _onMenu,
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'add', child: Text('افزودن زیرنویس')),
               PopupMenuItem(value: 'translate', child: Text('ترجمه‌ی زیرنویس')),
-              PopupMenuItem(value: 'restore', child: Text('بازگرداندن متن اصلی')),
-              PopupMenuItem(value: 'shift', child: Text('جابه‌جایی همه‌ی زمان‌ها')),
+              PopupMenuItem(
+                value: 'restore',
+                child: Text('بازگرداندن متن اصلی'),
+              ),
+              PopupMenuItem(
+                value: 'shift',
+                child: Text('جابه‌جایی همه‌ی زمان‌ها'),
+              ),
               PopupMenuItem(value: 'fix', child: Text('رفع هم‌پوشانی')),
               PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
@@ -380,49 +389,49 @@ class _PlayerPageState extends State<PlayerPage> {
       body: _error != null
           ? Center(child: Text(_error!))
           : !_ready
-              ? const Center(child: CircularProgressIndicator())
-              : Column(
-                  children: [
-                    VideoWithSubtitles(
-                      controller: _vc,
-                      style: widget.pipeline.style,
-                      stickers: widget.pipeline.stickers,
-                      position: _pos,
-                      segment: cur,
-                      onTapSubtitle: () {
-                        if (cur != null) _edit(cur);
-                      },
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                VideoWithSubtitles(
+                  controller: _vc,
+                  style: widget.pipeline.style,
+                  stickers: widget.pipeline.stickers,
+                  position: _pos,
+                  segment: cur,
+                  onTapSubtitle: () {
+                    if (cur != null) _edit(cur);
+                  },
+                ),
+                SeekBar(
+                  position: _pos,
+                  total: _vc.value.duration,
+                  onSeek: _vc.seekTo,
+                ),
+                IconButton(
+                  iconSize: 40,
+                  onPressed: _togglePlay,
+                  icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: PlayerTabs(
+                    list: SegmentList(
+                      segments: _segs,
+                      current: _current,
+                      onSeek: (s) => _vc.seekTo(s.start),
+                      onEdit: _edit,
+                      onWord: _replaceWord,
                     ),
-                    SeekBar(
-                      position: _pos,
+                    stickers: StickerTab(
+                      store: widget.pipeline.stickers,
+                      position: () => _pos.value,
                       total: _vc.value.duration,
                       onSeek: _vc.seekTo,
                     ),
-                    IconButton(
-                      iconSize: 40,
-                      onPressed: _togglePlay,
-                      icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: PlayerTabs(
-                        list: SegmentList(
-                          segments: _segs,
-                          current: _current,
-                          onSeek: (s) => _vc.seekTo(s.start),
-                          onEdit: _edit,
-                          onWord: _replaceWord,
-                        ),
-                        stickers: StickerTab(
-                          store: widget.pipeline.stickers,
-                          position: () => _pos.value,
-                          total: _vc.value.duration,
-                          onSeek: _vc.seekTo,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
+              ],
+            ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'frame_presets.dart';
 import 'models.dart';
 import 'sticker_layer.dart';
 import 'sticker_store.dart';
@@ -34,32 +35,53 @@ class VideoWithSubtitles extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
-        child: AspectRatio(
-          aspectRatio: controller.value.aspectRatio,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([
-              style,
-              position,
-              ?custom,
-            ]),
-            builder: (context, _) {
-              final eff = custom ?? style;
-              final shown = displayText(segment, position.value, eff.wordMode);
-              final id = segment == null ? 0 : identityHashCode(segment);
-              final word = eff.wordMode == WordMode.single ? shown : '';
-              return Stack(
-                children: [
-                  VideoPlayer(controller),
-                  StickerLayer(store: stickers, position: position),
-                  SubtitleOverlay(
-                    text: shown,
-                    style: eff,
-                    animKey: '$id|$word',
-                    onTap: onTapSubtitle,
-                  ),
-                ],
-              );
-            },
+        child: ListenableBuilder(
+          listenable: videoFrame,
+          builder: (context, _) => AspectRatio(
+            aspectRatio: videoFrame.value ?? controller.value.aspectRatio,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                style,
+                position,
+                ?custom,
+                videoFrame,
+                videoPad,
+              ]),
+              builder: (context, _) {
+                final eff = custom ?? style;
+                final shown = displayText(
+                  segment,
+                  position.value,
+                  eff.wordMode,
+                );
+                final id = segment == null ? 0 : identityHashCode(segment);
+                final word = eff.wordMode == WordMode.single ? shown : '';
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: FittedBox(
+                          fit: videoPad.value ? BoxFit.contain : BoxFit.cover,
+                          clipBehavior: Clip.hardEdge,
+                          child: SizedBox.fromSize(
+                            size: controller.value.size,
+                            child: VideoPlayer(controller),
+                          ),
+                        ),
+                      ),
+                    ),
+                    StickerLayer(store: stickers, position: position),
+                    SubtitleOverlay(
+                      text: shown,
+                      style: eff,
+                      animKey: '$id|$word',
+                      onTap: onTapSubtitle,
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

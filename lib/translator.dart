@@ -52,7 +52,8 @@ class _Translator {
         await Future<void>.delayed(Duration(seconds: wait.clamp(1, 60)));
         continue;
       }
-      final modelProblem = res.statusCode == 400 ||
+      final modelProblem =
+          res.statusCode == 400 ||
           res.statusCode == 403 ||
           res.statusCode == 404;
       if (modelProblem && _model < _models.length - 1) {
@@ -74,12 +75,14 @@ class _Translator {
       'messages': [
         {
           'role': 'system',
-          'content': 'You are a professional subtitle translator. Keep each '
+          'content':
+              'You are a professional subtitle translator. Keep each '
               'line short and natural. Never merge or split lines.',
         },
         {
           'role': 'user',
-          'content': 'Translate each of these subtitle lines into $target. '
+          'content':
+              'Translate each of these subtitle lines into $target. '
               'Return ONLY a JSON array with exactly ${lines.length} strings, '
               'in the same order, and no other text.\n${json.encode(lines)}',
         },
@@ -98,7 +101,9 @@ class _Translator {
           )
           .timeout(const Duration(seconds: 90));
     } on TimeoutException {
-      throw const EngineException('پاسخی از Groq نرسید. اینترنت یا VPN را چک کنید.');
+      throw const EngineException(
+        'پاسخی از Groq نرسید. اینترنت یا VPN را چک کنید.',
+      );
     } catch (e) {
       throw EngineException('اتصال به Groq ممکن نشد: $e');
     }

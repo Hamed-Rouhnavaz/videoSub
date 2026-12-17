@@ -28,8 +28,9 @@ class _SeekBarState extends State<SeekBar> {
     return ValueListenableBuilder<Duration>(
       valueListenable: widget.position,
       builder: (context, pos, _) {
-        final value =
-            (_drag ?? pos.inMilliseconds.toDouble()).clamp(0.0, max).toDouble();
+        final value = (_drag ?? pos.inMilliseconds.toDouble())
+            .clamp(0.0, max)
+            .toDouble();
         return Row(
           children: [
             Padding(

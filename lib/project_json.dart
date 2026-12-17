@@ -75,16 +75,18 @@ List<StickerItem> stickersFromJson(Object? raw, String dir) {
   for (final item in (raw as List<dynamic>? ?? [])) {
     final m = item as Map<String, dynamic>;
     final image = m['image'] as String?;
-    out.add(StickerItem(
-      emoji: m['emoji'] as String?,
-      imagePath: image == null ? null : '$dir/$image',
-      start: _dur(m['start']),
-      end: _dur(m['end']),
-      cx: (m['cx'] as num).toDouble(),
-      cy: (m['cy'] as num).toDouble(),
-      size: (m['size'] as num).toDouble(),
-      rotation: (m['rotation'] as num).toDouble(),
-    ));
+    out.add(
+      StickerItem(
+        emoji: m['emoji'] as String?,
+        imagePath: image == null ? null : '$dir/$image',
+        start: _dur(m['start']),
+        end: _dur(m['end']),
+        cx: (m['cx'] as num).toDouble(),
+        cy: (m['cy'] as num).toDouble(),
+        size: (m['size'] as num).toDouble(),
+        rotation: (m['rotation'] as num).toDouble(),
+      ),
+    );
   }
   return out;
 }

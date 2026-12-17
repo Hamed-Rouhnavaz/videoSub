@@ -34,8 +34,10 @@ extension PipelineSetup on Pipeline {
       audioSeconds = audio.seconds;
       denoiseUsed = denoise;
       final secs = audio.seconds.toStringAsFixed(1);
-      end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
-          'حالا «ساخت زیرنویس» را بزنید.');
+      end(
+        'استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
+        'حالا «ساخت زیرنویس» را بزنید.',
+      );
     } on EngineException catch (e) {
       logError(e);
       end(e.toString());

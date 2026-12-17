@@ -60,9 +60,7 @@ Future<int?> showShiftDialog(BuildContext context) {
         for (final ms in const [-1000, -500, -200, 200, 500, 1000])
           SimpleDialogOption(
             onPressed: () => Navigator.of(context).pop(ms),
-            child: Text(
-              '${ms.abs()} میلی‌ثانیه ${ms < 0 ? 'زودتر' : 'دیرتر'}',
-            ),
+            child: Text('${ms.abs()} میلی‌ثانیه ${ms < 0 ? 'زودتر' : 'دیرتر'}'),
           ),
       ],
     ),

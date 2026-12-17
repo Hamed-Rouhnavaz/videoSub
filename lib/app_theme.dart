@@ -9,10 +9,13 @@ class AppTheme {
   final Brightness brightness;
 
   ThemeData get data {
-    final scheme =
-        ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-    final shape =
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
     const size = Size(64, 52);
     return ThemeData(
       useMaterial3: true,

@@ -78,7 +78,10 @@ class _StyleSheet extends StatelessWidget {
               children: [
                 for (final f in kFonts)
                   ChoiceChip(
-                    label: Text(f.label, style: TextStyle(fontFamily: f.family)),
+                    label: Text(
+                      f.label,
+                      style: TextStyle(fontFamily: f.family),
+                    ),
                     selected: style.fontFamily == f.family,
                     onSelected: (_) =>
                         style.update(() => style.fontFamily = f.family),
@@ -92,7 +95,10 @@ class _StyleSheet extends StatelessWidget {
               segments: const [
                 ButtonSegment(value: WordMode.full, label: Text('کامل')),
                 ButtonSegment(value: WordMode.single, label: Text('تک‌کلمه')),
-                ButtonSegment(value: WordMode.highlight, label: Text('هایلایت')),
+                ButtonSegment(
+                  value: WordMode.highlight,
+                  label: Text('هایلایت'),
+                ),
                 ButtonSegment(value: WordMode.build, label: Text('تدریجی')),
               ],
               showSelectedIcon: false,

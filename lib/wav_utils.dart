@@ -5,8 +5,11 @@ import 'dart:typed_data';
   var pos = 12;
   while (pos + 8 <= b.length) {
     final id = String.fromCharCodes(b.sublist(pos, pos + 4));
-    final size =
-        ByteData.sublistView(b, pos + 4, pos + 8).getUint32(0, Endian.little);
+    final size = ByteData.sublistView(
+      b,
+      pos + 4,
+      pos + 8,
+    ).getUint32(0, Endian.little);
     if (id == 'data') {
       final start = pos + 8;
       final available = b.length - start;

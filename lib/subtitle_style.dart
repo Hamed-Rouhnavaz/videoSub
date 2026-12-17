@@ -40,18 +40,18 @@ class SubtitleStyle extends ChangeNotifier {
 
   /// Changes whenever something that affects the look changes.
   String get signature => [
-        fontFamily,
-        sizeFactor,
-        textColor.toARGB32(),
-        bgColor.toARGB32(),
-        bgOpacity,
-        bold,
-        outline,
-        wordMode.index,
-        highlightColor.toARGB32(),
-        anim.index,
-        bottomFraction,
-      ].join('|');
+    fontFamily,
+    sizeFactor,
+    textColor.toARGB32(),
+    bgColor.toARGB32(),
+    bgOpacity,
+    bold,
+    outline,
+    wordMode.index,
+    highlightColor.toARGB32(),
+    anim.index,
+    bottomFraction,
+  ].join('|');
 
   TextStyle textStyle(double size) {
     return TextStyle(

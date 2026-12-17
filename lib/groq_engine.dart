@@ -51,10 +51,12 @@ class GroqEngine implements SpeechEngine {
     final boundary = 'videosub${DateTime.now().microsecondsSinceEpoch}';
     final body = BytesBuilder();
     void field(String name, String value) {
-      body.add(utf8.encode(
-        '--$boundary\r\nContent-Disposition: form-data; name="$name"'
-        '\r\n\r\n$value\r\n',
-      ));
+      body.add(
+        utf8.encode(
+          '--$boundary\r\nContent-Disposition: form-data; name="$name"'
+          '\r\n\r\n$value\r\n',
+        ),
+      );
     }
 
     field('model', _model);
@@ -64,10 +66,12 @@ class GroqEngine implements SpeechEngine {
     if (prompt.isNotEmpty) field('prompt', prompt);
     field('timestamp_granularities[]', 'segment');
     field('timestamp_granularities[]', 'word');
-    body.add(utf8.encode(
-      '--$boundary\r\nContent-Disposition: form-data; name="file"; '
-      'filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n',
-    ));
+    body.add(
+      utf8.encode(
+        '--$boundary\r\nContent-Disposition: form-data; name="file"; '
+        'filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n',
+      ),
+    );
     body.add(await File(wav).readAsBytes());
     body.add(utf8.encode('\r\n--$boundary--\r\n'));
 
@@ -98,11 +102,9 @@ class GroqEngine implements SpeechEngine {
       final m = w as Map<String, dynamic>;
       final t = (m['word'] as String? ?? '').trim();
       if (t.isEmpty) continue;
-      words.add(WordTiming(
-        t,
-        offset + _secs(m['start']),
-        offset + _secs(m['end']),
-      ));
+      words.add(
+        WordTiming(t, offset + _secs(m['start']), offset + _secs(m['end'])),
+      );
     }
 
     final out = <SubtitleSegment>[];

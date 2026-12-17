@@ -32,7 +32,8 @@ class StickerTab extends StatelessWidget {
               Row(
                 children: [
                   FilledButton.tonalIcon(
-                    onPressed: () => addEmojiSticker(context, store, position()),
+                    onPressed: () =>
+                        addEmojiSticker(context, store, position()),
                     icon: const Icon(Icons.emoji_emotions),
                     label: const Text('اموجی'),
                   ),

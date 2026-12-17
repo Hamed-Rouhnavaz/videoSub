@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'error_log.dart';
+import 'frame_presets.dart';
 import 'style_prefs.dart';
 import 'style_sheet.dart';
 import 'subtitle_style.dart';
@@ -102,8 +103,8 @@ class _PhotoPageState extends State<PhotoPage> {
     try {
       setState(() => _sel = null);
       await WidgetsBinding.instance.endOfFrame;
-      final box = _canvas.currentContext!.findRenderObject()!
-          as RenderRepaintBoundary;
+      final box =
+          _canvas.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final ratio = box.size.width / box.size.height;
       final crop = math.min(_image.width, _image.height * ratio);
       final image = await box.toImage(
@@ -236,21 +237,21 @@ class _PhotoPageState extends State<PhotoPage> {
                     ),
             ),
             if (has) ...[
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final r in const [
-                    ('اصلی', null),
-                    ('۱:۱', 1.0),
-                    ('۴:۵', 0.8),
-                    ('۹:۱۶', 0.5625),
-                  ])
-                    ChoiceChip(
-                      label: Text(r.$1),
-                      selected: _ratio == r.$2,
-                      onSelected: (_) => setState(() => _ratio = r.$2),
-                    ),
-                ],
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final r in kFrames)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: ChoiceChip(
+                          label: Text(r.$1),
+                          selected: _ratio == r.$2,
+                          onSelected: (_) => setState(() => _ratio = r.$2),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -274,9 +275,9 @@ class _PhotoPageState extends State<PhotoPage> {
                     onPressed: sel == null
                         ? null
                         : () => setState(() {
-                              _items.remove(sel);
-                              _sel = null;
-                            }),
+                            _items.remove(sel);
+                            _sel = null;
+                          }),
                     icon: const Icon(Icons.delete),
                   ),
                 ],

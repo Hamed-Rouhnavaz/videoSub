@@ -31,9 +31,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _opening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطا در باز کردن پروژه: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('خطا در باز کردن پروژه: $e')));
     }
   }
 

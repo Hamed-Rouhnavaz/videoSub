@@ -26,8 +26,9 @@ class _FindDialog extends StatefulWidget {
 }
 
 class _FindDialogState extends State<_FindDialog> {
-  late final TextEditingController _find =
-      TextEditingController(text: widget.initial);
+  late final TextEditingController _find = TextEditingController(
+    text: widget.initial,
+  );
   final TextEditingController _with = TextEditingController();
 
   @override

@@ -47,11 +47,13 @@ void _paintSubtitle(
     )..layout(maxWidth: size.width * 0.956 - padH * 2);
   }
 
-  final fill = make(buildSpan(
-    text,
-    base.copyWith(color: style.textColor),
-    style.highlightColor,
-  ));
+  final fill = make(
+    buildSpan(
+      text,
+      base.copyWith(color: style.textColor),
+      style.highlightColor,
+    ),
+  );
   final w = fill.width + padH * 2;
   final h = fill.height + padV * 2;
   final left = (size.width - w) / 2;
@@ -82,16 +84,18 @@ void _paintSubtitle(
   );
   final at = Offset(left + padH, top + padV);
   if (style.outline) {
-    make(TextSpan(
-      text: stripMarkers(text),
-      style: base.copyWith(
-        foreground: Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = fs * 0.14
-          ..strokeJoin = StrokeJoin.round
-          ..color = const Color(0xFF000000),
+    make(
+      TextSpan(
+        text: stripMarkers(text),
+        style: base.copyWith(
+          foreground: Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = fs * 0.14
+            ..strokeJoin = StrokeJoin.round
+            ..color = const Color(0xFF000000),
+        ),
       ),
-    )).paint(canvas, at);
+    ).paint(canvas, at);
   }
   fill.paint(canvas, at);
 

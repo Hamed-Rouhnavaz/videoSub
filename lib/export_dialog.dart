@@ -46,8 +46,9 @@ Future<void> showExportDialog(BuildContext context, ExportJob job) {
                 child: const Text('لغو'),
               ),
             TextButton(
-              onPressed:
-                  job.running ? null : () => Navigator.of(dialogContext).pop(),
+              onPressed: job.running
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
               child: const Text('بستن'),
             ),
           ],

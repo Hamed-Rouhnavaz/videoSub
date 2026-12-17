@@ -32,11 +32,13 @@ Future<List<ProjectInfo>> listProjects() async {
     if (!f.existsSync()) continue;
     try {
       final m = json.decode(await f.readAsString()) as Map<String, dynamic>;
-      out.add(ProjectInfo(
-        m['id'] as String,
-        (m['name'] as String?) ?? 'پروژه',
-        DateTime.parse(m['savedAt'] as String),
-      ));
+      out.add(
+        ProjectInfo(
+          m['id'] as String,
+          (m['name'] as String?) ?? 'پروژه',
+          DateTime.parse(m['savedAt'] as String),
+        ),
+      );
     } catch (_) {
       continue;
     }

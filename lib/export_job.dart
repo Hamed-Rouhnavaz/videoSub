@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'background_keeper.dart';
 import 'error_log.dart';
 import 'export_quality.dart';
+import 'frame_presets.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
 import 'overlay_timeline.dart';
@@ -62,9 +63,21 @@ class ExportJob extends ChangeNotifier {
       if (totalMs <= 0) {
         throw const EngineException('بازه‌ی برش معتبر نیست.');
       }
-      final f = math.min(1.0, quality.maxSide / math.max(size.width, size.height));
-      final ow = (size.width * f / 2).round() * 2;
-      final oh = (size.height * f / 2).round() * 2;
+      final ratio = videoFrame.value;
+      final pad = videoPad.value;
+      var cw = size.width;
+      var ch = size.height;
+      if (ratio != null) {
+        // Crop shrinks the longer side; padding grows the shorter one.
+        if ((size.width / size.height > ratio) != pad) {
+          cw = size.height * ratio;
+        } else {
+          ch = size.width / ratio;
+        }
+      }
+      final f = math.min(1.0, quality.maxSide / math.max(cw, ch));
+      final ow = (cw * f / 2).round() * 2;
+      final oh = (ch * f / 2).round() * 2;
       final tmp = await getTemporaryDirectory();
       final dir = '${tmp.path}/overlay';
       final out = '${tmp.path}/videosub_export.mp4';
@@ -99,6 +112,7 @@ class ExportJob extends ChangeNotifier {
         outPath: out,
         width: ow,
         height: oh,
+        pad: pad,
         totalMs: totalMs,
         startMs: startMs,
         denoise: denoise,

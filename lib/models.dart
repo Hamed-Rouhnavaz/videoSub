@@ -19,7 +19,7 @@ class WordTiming {
 
 class SubtitleSegment {
   SubtitleSegment(this.start, this.end, this.text, [List<WordTiming>? words])
-      : words = words ?? [];
+    : words = words ?? [];
 
   Duration start;
   Duration end;

@@ -76,7 +76,9 @@ class _EnginePanelState extends State<EnginePanel> {
       ),
       const SizedBox(height: 8),
       FilledButton.tonalIcon(
-        onPressed: p.busy ? null : () => p.downloadModel(widget.url.text.trim()),
+        onPressed: p.busy
+            ? null
+            : () => p.downloadModel(widget.url.text.trim()),
         icon: const Icon(Icons.download),
         label: const Text('دانلود مدل (فقط یک بار)'),
       ),

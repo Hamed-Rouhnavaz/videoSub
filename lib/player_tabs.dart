@@ -13,7 +13,10 @@ class PlayerTabs extends StatelessWidget {
       child: Column(
         children: [
           const TabBar(
-            tabs: [Tab(text: 'زیرنویس‌ها'), Tab(text: 'استیکرها')],
+            tabs: [
+              Tab(text: 'زیرنویس‌ها'),
+              Tab(text: 'استیکرها'),
+            ],
           ),
           Expanded(child: TabBarView(children: [list, stickers])),
         ],

@@ -104,7 +104,9 @@ class _GlossaryPageState extends State<GlossaryPage> {
                 final e = _entries[i];
                 return ListTile(
                   title: Text(e.term),
-                  subtitle: e.wrong.isEmpty ? null : Text('غلط رایج: ${e.wrong}'),
+                  subtitle: e.wrong.isEmpty
+                      ? null
+                      : Text('غلط رایج: ${e.wrong}'),
                   onTap: () => _edit(i),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete),

@@ -67,11 +67,13 @@ extension PipelineRun on Pipeline {
 
       final elapsed = clock.elapsedMilliseconds / 1000;
       final factor = audioSeconds > 0 ? elapsed / audioSeconds : 0;
-      end('${cancelRequested ? 'متوقف شد.' : 'تمام شد.'}\n'
-          '${segments.length} بخش زیرنویس '
-          '(${plan.skipped} تکه‌ی بی‌صدا رد شد)\n'
-          'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
-          '(${factor.toStringAsFixed(2)} برابر مدت صدا)');
+      end(
+        '${cancelRequested ? 'متوقف شد.' : 'تمام شد.'}\n'
+        '${segments.length} بخش زیرنویس '
+        '(${plan.skipped} تکه‌ی بی‌صدا رد شد)\n'
+        'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
+        '(${factor.toStringAsFixed(2)} برابر مدت صدا)',
+      );
     } on EngineException catch (e) {
       logError(e);
       end(e.toString());

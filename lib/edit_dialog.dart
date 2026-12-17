@@ -44,8 +44,9 @@ class _EditDialogState extends State<_EditDialog> {
 
   void _apply(String text) {
     final seg = widget.seg;
-    final end =
-        _end > _start ? _end : _start + const Duration(milliseconds: 500);
+    final end = _end > _start
+        ? _end
+        : _start + const Duration(milliseconds: 500);
     final rebuild = text != seg.text || (end - _start) != (seg.end - seg.start);
     final shift = _start - seg.start;
     seg.text = text;
@@ -83,13 +84,14 @@ class _EditDialogState extends State<_EditDialog> {
     final left = ok ? full.substring(0, c).trim() : '';
     final right = ok ? full.substring(c).trim() : '';
     if (left.isEmpty || right.isEmpty) {
-      setState(() => _hint = 'روی متن بزنید و مکان‌نما را بین دو کلمه بگذارید.');
+      setState(
+        () => _hint = 'روی متن بزنید و مکان‌نما را بین دو کلمه بگذارید.',
+      );
       return;
     }
     _apply(full.trim());
-    Navigator.of(context).pop(
-      EditResult(EditAction.split, left: left, right: right),
-    );
+    Navigator.of(context)
+        .pop(EditResult(EditAction.split, left: left, right: right));
   }
 
   @override

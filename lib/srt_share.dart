@@ -14,7 +14,8 @@ Future<void> shareSrt(
 }) async {
   final dir = await getTemporaryDirectory();
   final path = '${dir.path}/videosub_subtitles.srt';
-  await File(path).writeAsString(buildSrt(segments, startMs: startMs, endMs: endMs));
+  await File(path)
+      .writeAsString(buildSrt(segments, startMs: startMs, endMs: endMs));
   await SharePlus.instance.share(
     ShareParams(
       files: [XFile(path, mimeType: 'application/x-subrip')],

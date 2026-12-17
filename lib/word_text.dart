@@ -23,10 +23,7 @@ class TappableWords extends StatelessWidget {
       runSpacing: 2,
       children: [
         for (final w in words)
-          InkWell(
-            onTap: () => onWord(cleanWord(w)),
-            child: Text(w),
-          ),
+          InkWell(onTap: () => onWord(cleanWord(w)), child: Text(w)),
       ],
     );
   }

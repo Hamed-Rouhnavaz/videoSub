@@ -65,10 +65,10 @@ void _split(
   var cut = byWords
       ? words[nl].start
       : s.start +
-          Duration(
-            milliseconds: (total * left.length / (left.length + right.length))
-                .round(),
-          );
+            Duration(
+              milliseconds: (total * left.length / (left.length + right.length))
+                  .round(),
+            );
   const margin = Duration(milliseconds: 100);
   if (cut <= s.start + margin || cut >= s.end - margin) {
     cut = s.start + (s.end - s.start) ~/ 2;

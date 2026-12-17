@@ -369,10 +369,13 @@ class AppTheme {
   final Brightness brightness;
 
   ThemeData get data {
-    final scheme =
-        ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-    final shape =
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
     const size = Size(64, 52);
     return ThemeData(
       useMaterial3: true,
@@ -707,7 +710,8 @@ List<(int, int)> planBounds(int frames, List<(int, int)> runs, int maxSeconds) {
   while (start < frames) {
     var end = frames;
     if (frames - start > maxFrames) {
-      end = _pickCut(runs, start, preferMin, maxFrames) ??
+      end =
+          _pickCut(runs, start, preferMin, maxFrames) ??
           _pickCut(runs, start, hardMin, maxFrames) ??
           start + maxFrames;
     }
@@ -819,8 +823,9 @@ class _EditDialogState extends State<_EditDialog> {
 
   void _apply(String text) {
     final seg = widget.seg;
-    final end =
-        _end > _start ? _end : _start + const Duration(milliseconds: 500);
+    final end = _end > _start
+        ? _end
+        : _start + const Duration(milliseconds: 500);
     final rebuild = text != seg.text || (end - _start) != (seg.end - seg.start);
     final shift = _start - seg.start;
     seg.text = text;
@@ -858,13 +863,14 @@ class _EditDialogState extends State<_EditDialog> {
     final left = ok ? full.substring(0, c).trim() : '';
     final right = ok ? full.substring(c).trim() : '';
     if (left.isEmpty || right.isEmpty) {
-      setState(() => _hint = 'روی متن بزنید و مکان‌نما را بین دو کلمه بگذارید.');
+      setState(
+        () => _hint = 'روی متن بزنید و مکان‌نما را بین دو کلمه بگذارید.',
+      );
       return;
     }
     _apply(full.trim());
-    Navigator.of(context).pop(
-      EditResult(EditAction.split, left: left, right: right),
-    );
+    Navigator.of(context)
+        .pop(EditResult(EditAction.split, left: left, right: right));
   }
 
   @override
@@ -934,14 +940,46 @@ class _EditDialogState extends State<_EditDialog> {
 import 'package:flutter/material.dart';
 
 const List<String> kEmojis = [
-  '\u{1F600}', '\u{1F602}', '\u{1F60D}', '\u{1F60E}', '\u{1F970}',
-  '\u{1F62D}', '\u{1F621}', '\u{1F914}', '\u{1F631}', '\u{1F64F}',
-  '\u{1F44D}', '\u{1F44F}', '\u{1F64C}', '\u{1F4AA}', '\u2764\uFE0F',
-  '\u{1F494}', '\u{1F525}', '\u2B50', '\u2728', '\u{1F389}',
-  '\u{1F381}', '\u{1F339}', '\u{1F338}', '\u2600\uFE0F', '\u{1F319}',
-  '\u26A1', '\u{1F4AF}', '\u2705', '\u274C', '\u2757',
-  '\u2753', '\u{1F451}', '\u{1F48E}', '\u{1F3B5}', '\u{1F4CC}',
-  '\u{1F514}', '\u{1F4A1}', '\u{1F4E2}', '\u{1F3AC}', '\u{1F440}',
+  '\u{1F600}',
+  '\u{1F602}',
+  '\u{1F60D}',
+  '\u{1F60E}',
+  '\u{1F970}',
+  '\u{1F62D}',
+  '\u{1F621}',
+  '\u{1F914}',
+  '\u{1F631}',
+  '\u{1F64F}',
+  '\u{1F44D}',
+  '\u{1F44F}',
+  '\u{1F64C}',
+  '\u{1F4AA}',
+  '\u2764\uFE0F',
+  '\u{1F494}',
+  '\u{1F525}',
+  '\u2B50',
+  '\u2728',
+  '\u{1F389}',
+  '\u{1F381}',
+  '\u{1F339}',
+  '\u{1F338}',
+  '\u2600\uFE0F',
+  '\u{1F319}',
+  '\u26A1',
+  '\u{1F4AF}',
+  '\u2705',
+  '\u274C',
+  '\u2757',
+  '\u2753',
+  '\u{1F451}',
+  '\u{1F48E}',
+  '\u{1F3B5}',
+  '\u{1F4CC}',
+  '\u{1F514}',
+  '\u{1F4A1}',
+  '\u{1F4E2}',
+  '\u{1F3AC}',
+  '\u{1F440}',
 ];
 
 Future<String?> pickEmoji(BuildContext context) {
@@ -1044,7 +1082,9 @@ class _EnginePanelState extends State<EnginePanel> {
       ),
       const SizedBox(height: 8),
       FilledButton.tonalIcon(
-        onPressed: p.busy ? null : () => p.downloadModel(widget.url.text.trim()),
+        onPressed: p.busy
+            ? null
+            : () => p.downloadModel(widget.url.text.trim()),
         icon: const Icon(Icons.download),
         label: const Text('دانلود مدل (فقط یک بار)'),
       ),
@@ -1173,8 +1213,9 @@ Future<void> showExportDialog(BuildContext context, ExportJob job) {
                 child: const Text('لغو'),
               ),
             TextButton(
-              onPressed:
-                  job.running ? null : () => Navigator.of(dialogContext).pop(),
+              onPressed: job.running
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
               child: const Text('بستن'),
             ),
           ],
@@ -1198,6 +1239,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'background_keeper.dart';
 import 'error_log.dart';
 import 'export_quality.dart';
+import 'frame_presets.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
 import 'overlay_timeline.dart';
@@ -1249,9 +1291,21 @@ class ExportJob extends ChangeNotifier {
       if (totalMs <= 0) {
         throw const EngineException('بازه‌ی برش معتبر نیست.');
       }
-      final f = math.min(1.0, quality.maxSide / math.max(size.width, size.height));
-      final ow = (size.width * f / 2).round() * 2;
-      final oh = (size.height * f / 2).round() * 2;
+      final ratio = videoFrame.value;
+      final pad = videoPad.value;
+      var cw = size.width;
+      var ch = size.height;
+      if (ratio != null) {
+        // Crop shrinks the longer side; padding grows the shorter one.
+        if ((size.width / size.height > ratio) != pad) {
+          cw = size.height * ratio;
+        } else {
+          ch = size.width / ratio;
+        }
+      }
+      final f = math.min(1.0, quality.maxSide / math.max(cw, ch));
+      final ow = (cw * f / 2).round() * 2;
+      final oh = (ch * f / 2).round() * 2;
       final tmp = await getTemporaryDirectory();
       final dir = '${tmp.path}/overlay';
       final out = '${tmp.path}/videosub_export.mp4';
@@ -1286,6 +1340,7 @@ class ExportJob extends ChangeNotifier {
         outPath: out,
         width: ow,
         height: oh,
+        pad: pad,
         totalMs: totalMs,
         startMs: startMs,
         denoise: denoise,
@@ -1421,8 +1476,9 @@ class _FindDialog extends StatefulWidget {
 }
 
 class _FindDialogState extends State<_FindDialog> {
-  late final TextEditingController _find =
-      TextEditingController(text: widget.initial);
+  late final TextEditingController _find = TextEditingController(
+    text: widget.initial,
+  );
   final TextEditingController _with = TextEditingController();
 
   @override
@@ -1609,6 +1665,55 @@ List<(int, int)> silenceRuns(List<bool> silent, int minFrames) {
   return runs;
 }
 
+# ===== lib/frame_presets.dart =====
+import 'package:flutter/material.dart';
+
+const List<(String, double?)> kFrames = [
+  ('اصلی', null),
+  ('استوری/ریلز (اینستا و تلگرام) ۹:۱۶', 9 / 16),
+  ('پست اینستاگرام ۴:۵', 4 / 5),
+  ('پست اینستاگرام ۳:۴', 3 / 4),
+  ('پست مربعی ۱:۱', 1),
+  ('پست افقی اینستاگرام', 1.91),
+  ('افقی تلگرام ۱۶:۹', 16 / 9),
+];
+
+/// Output frame of the video; null keeps the original shape.
+final ValueNotifier<double?> videoFrame = ValueNotifier(null);
+
+/// True keeps the whole video with black bars, false crops it.
+final ValueNotifier<bool> videoPad = ValueNotifier(false);
+
+Future<void> showFramePicker(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([videoFrame, videoPad]),
+        builder: (context, _) => ListView(
+          shrinkWrap: true,
+          children: [
+            SwitchListTile(
+              title: const Text('کل تصویر بماند (با حاشیه‌ی سیاه)'),
+              value: videoPad.value,
+              onChanged: (v) => videoPad.value = v,
+            ),
+            for (final f in kFrames)
+              ListTile(
+                title: Text(f.$1),
+                trailing: videoFrame.value == f.$2
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => videoFrame.value = f.$2,
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 # ===== lib/glossary.dart =====
 import 'dart:convert';
 
@@ -1789,7 +1894,9 @@ class _GlossaryPageState extends State<GlossaryPage> {
                 final e = _entries[i];
                 return ListTile(
                   title: Text(e.term),
-                  subtitle: e.wrong.isEmpty ? null : Text('غلط رایج: ${e.wrong}'),
+                  subtitle: e.wrong.isEmpty
+                      ? null
+                      : Text('غلط رایج: ${e.wrong}'),
                   onTap: () => _edit(i),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete),
@@ -1859,10 +1966,12 @@ class GroqEngine implements SpeechEngine {
     final boundary = 'videosub${DateTime.now().microsecondsSinceEpoch}';
     final body = BytesBuilder();
     void field(String name, String value) {
-      body.add(utf8.encode(
-        '--$boundary\r\nContent-Disposition: form-data; name="$name"'
-        '\r\n\r\n$value\r\n',
-      ));
+      body.add(
+        utf8.encode(
+          '--$boundary\r\nContent-Disposition: form-data; name="$name"'
+          '\r\n\r\n$value\r\n',
+        ),
+      );
     }
 
     field('model', _model);
@@ -1872,10 +1981,12 @@ class GroqEngine implements SpeechEngine {
     if (prompt.isNotEmpty) field('prompt', prompt);
     field('timestamp_granularities[]', 'segment');
     field('timestamp_granularities[]', 'word');
-    body.add(utf8.encode(
-      '--$boundary\r\nContent-Disposition: form-data; name="file"; '
-      'filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n',
-    ));
+    body.add(
+      utf8.encode(
+        '--$boundary\r\nContent-Disposition: form-data; name="file"; '
+        'filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n',
+      ),
+    );
     body.add(await File(wav).readAsBytes());
     body.add(utf8.encode('\r\n--$boundary--\r\n'));
 
@@ -1906,11 +2017,9 @@ class GroqEngine implements SpeechEngine {
       final m = w as Map<String, dynamic>;
       final t = (m['word'] as String? ?? '').trim();
       if (t.isEmpty) continue;
-      words.add(WordTiming(
-        t,
-        offset + _secs(m['start']),
-        offset + _secs(m['end']),
-      ));
+      words.add(
+        WordTiming(t, offset + _secs(m['start']), offset + _secs(m['end'])),
+      );
     }
 
     final out = <SubtitleSegment>[];
@@ -1980,10 +2089,12 @@ TextSpan buildSpan(String text, TextStyle base, Color highlight) {
     if (open > i) children.add(TextSpan(text: text.substring(i, open)));
     final close = text.indexOf(kHlClose, open);
     final end = close < 0 ? text.length : close;
-    children.add(TextSpan(
-      text: text.substring(open + 1, end),
-      style: TextStyle(color: highlight),
-    ));
+    children.add(
+      TextSpan(
+        text: text.substring(open + 1, end),
+        style: TextStyle(color: highlight),
+      ),
+    );
     i = close < 0 ? text.length : close + 1;
   }
   return TextSpan(style: base, children: children);
@@ -1992,11 +2103,6 @@ TextSpan buildSpan(String text, TextStyle base, Color highlight) {
 # ===== lib/home_body.dart =====
 import 'package:flutter/material.dart';
 
-import 'app_theme.dart';
-import 'engine_panel.dart';
-import 'error_log.dart';
-import 'glossary_page.dart';
-import 'photo_page.dart';
 import 'pipeline.dart';
 import 'pipeline_run.dart';
 import 'pipeline_setup.dart';
@@ -2007,147 +2113,75 @@ class HomeBody extends StatelessWidget {
   const HomeBody({
     super.key,
     required this.p,
-    required this.url,
     required this.onOpenPlayer,
     required this.onOpenProjects,
   });
 
   final Pipeline p;
-  final TextEditingController url;
   final VoidCallback onOpenPlayer;
   final VoidCallback onOpenProjects;
-
-  void _push(BuildContext context, Widget page) {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
-  }
-
-  Widget _card(List<Widget> children) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final canPlay = !p.busy && p.segments.isNotEmpty && p.videoPath != null;
-    const gap = SizedBox(height: 10);
+    const gap = SizedBox(height: 12);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Container(
           padding: const EdgeInsets.all(24),
-          margin: const EdgeInsets.only(bottom: 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             gradient: LinearGradient(colors: [c.primary, c.tertiary]),
           ),
           child: Text(
-            'زیرنویس ویدیو\nو کپشن عکس',
-            style: TextStyle(
-              color: c.onPrimary,
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              fontVariations: const [FontVariation('wght', 700)],
-            ),
+            'زیرنویس فارسی\nروی ویدیوی تو',
+            style: TextStyle(color: c.onPrimary, fontSize: 24),
           ),
         ),
-        _card([
-          FilledButton.icon(
-            onPressed: p.busy ? null : p.pickVideo,
-            icon: const Icon(Icons.video_file),
-            label: const Text('۱. انتخاب ویدیو'),
-          ),
-          SwitchListTile(
-            title: const Text('حذف نویز صدا'),
-            value: p.denoise,
-            onChanged: p.busy
-                ? null
-                : (v) {
-                    p.denoise = v;
-                    p.refresh();
-                  },
-          ),
-          EnginePanel(p: p, url: url),
-          gap,
-          if (p.phase == Phase.transcribing)
-            OutlinedButton.icon(
-              onPressed: p.cancelRequested ? null : p.cancel,
-              icon: const Icon(Icons.stop),
-              label: const Text('توقف'),
-            )
-          else
-            FilledButton.tonalIcon(
-              onPressed:
-                  (p.busy || p.videoPath == null) ? null : p.makeSubtitles,
-              icon: const Icon(Icons.subtitles),
-              label: const Text('۲. ساخت زیرنویس'),
-            ),
-          gap,
-          FilledButton.icon(
-            onPressed: canPlay ? onOpenPlayer : null,
-            icon: const Icon(Icons.play_circle),
-            label: const Text('۳. مشاهده و ویرایش'),
-          ),
-          gap,
-          if (p.busy) ProgressPanel(value: p.barValue),
-          Text(p.shownStatus, textAlign: TextAlign.center),
-        ]),
-        _card([
-          FilledButton.icon(
-            onPressed: p.busy ? null : () => _push(context, const PhotoPage()),
-            icon: const Icon(Icons.add_photo_alternate),
-            label: const Text('کپشن روی عکس'),
-          ),
-          gap,
+        gap,
+        FilledButton.icon(
+          onPressed: p.busy ? null : p.pickVideo,
+          icon: const Icon(Icons.video_file),
+          label: const Text('۱. انتخاب ویدیو'),
+        ),
+        SwitchListTile(
+          title: const Text('حذف نویز صدا'),
+          value: p.denoise,
+          onChanged: p.busy
+              ? null
+              : (v) {
+                  p.denoise = v;
+                  p.refresh();
+                },
+        ),
+        if (p.phase == Phase.transcribing)
           OutlinedButton.icon(
-            onPressed: p.busy ? null : onOpenProjects,
-            icon: const Icon(Icons.folder_open),
-            label: const Text('پروژه‌های ذخیره‌شده'),
+            onPressed: p.cancelRequested ? null : p.cancel,
+            icon: const Icon(Icons.stop),
+            label: const Text('توقف'),
+          )
+        else
+          FilledButton.tonalIcon(
+            onPressed: (p.busy || p.videoPath == null) ? null : p.makeSubtitles,
+            icon: const Icon(Icons.subtitles),
+            label: const Text('۲. ساخت زیرنویس'),
           ),
-          gap,
-          OutlinedButton.icon(
-            onPressed:
-                p.busy ? null : () => _push(context, const GlossaryPage()),
-            icon: const Icon(Icons.menu_book),
-            label: const Text('واژه‌نامه'),
-          ),
-        ]),
-        _card([
-          const Text('تم برنامه'),
-          gap,
-          Wrap(
-            spacing: 8,
-            children: [
-              for (var i = 0; i < kThemes.length; i++)
-                ChoiceChip(
-                  avatar: CircleAvatar(backgroundColor: kThemes[i].seed),
-                  label: Text(kThemes[i].name),
-                  selected: themeIndex.value == i,
-                  onSelected: (_) => setTheme(i),
-                ),
-            ],
-          ),
-        ]),
-        TextButton.icon(
-          onPressed: () async {
-            final messenger = ScaffoldMessenger.of(context);
-            if (!await shareErrorLog()) {
-              messenger.showSnackBar(
-                const SnackBar(content: Text('هنوز خطایی ثبت نشده.')),
-              );
-            }
-          },
-          icon: const Icon(Icons.bug_report),
-          label: const Text('ارسال گزارش خطا'),
+        gap,
+        FilledButton.icon(
+          onPressed: canPlay ? onOpenPlayer : null,
+          icon: const Icon(Icons.play_circle),
+          label: const Text('۳. مشاهده و ویرایش'),
+        ),
+        gap,
+        if (p.busy) ProgressPanel(value: p.barValue),
+        Text(p.shownStatus, textAlign: TextAlign.center),
+        gap,
+        OutlinedButton.icon(
+          onPressed: p.busy ? null : onOpenProjects,
+          icon: const Icon(Icons.folder_open),
+          label: const Text('پروژه‌های ذخیره‌شده'),
         ),
       ],
     );
@@ -2159,6 +2193,8 @@ import 'package:flutter/material.dart';
 
 import 'autosave.dart';
 import 'home_body.dart';
+import 'photo_page.dart';
+import 'settings_tab.dart';
 import 'pipeline.dart';
 import 'pipeline_setup.dart';
 import 'player_page.dart';
@@ -2175,9 +2211,11 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final Pipeline _p = Pipeline();
+  int _tab = 0;
   late final Autosaver _autosaver = Autosaver(_p);
-  final TextEditingController _url =
-      TextEditingController(text: WhisperEngine.defaultModelUrl);
+  final TextEditingController _url = TextEditingController(
+    text: WhisperEngine.defaultModelUrl,
+  );
 
   @override
   void initState() {
@@ -2186,6 +2224,7 @@ class _HomePageState extends State<HomePage> {
     ShareReceiver.listen((path) {
       if (!mounted) return;
       Navigator.of(context).popUntil((r) => r.isFirst);
+      setState(() => _tab = 0);
       _p.loadVideo(path);
     });
   }
@@ -2199,15 +2238,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openPlayer() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => PlayerPage(pipeline: _p)),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => PlayerPage(pipeline: _p)));
   }
 
   void _openProjects() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => ProjectsPage(pipeline: _p)),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => ProjectsPage(pipeline: _p)));
   }
 
   @override
@@ -2215,12 +2254,29 @@ class _HomePageState extends State<HomePage> {
     return ListenableBuilder(
       listenable: _p,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(title: const Text('videoSub')),
-        body: HomeBody(
-          p: _p,
-          url: _url,
-          onOpenPlayer: _openPlayer,
-          onOpenProjects: _openProjects,
+        body: IndexedStack(
+          index: _tab,
+          children: [
+            Scaffold(
+              appBar: AppBar(title: const Text('videoSub')),
+              body: HomeBody(
+                p: _p,
+                onOpenPlayer: _openPlayer,
+                onOpenProjects: _openProjects,
+              ),
+            ),
+            const PhotoPage(),
+            SettingsTab(p: _p, url: _url),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.movie), label: 'ویدیو'),
+            NavigationDestination(icon: Icon(Icons.photo), label: 'عکس'),
+            NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
+          ],
         ),
       ),
     );
@@ -2338,7 +2394,7 @@ class WordTiming {
 
 class SubtitleSegment {
   SubtitleSegment(this.start, this.end, this.text, [List<WordTiming>? words])
-      : words = words ?? [];
+    : words = words ?? [];
 
   Duration start;
   Duration end;
@@ -2412,11 +2468,13 @@ void _paintSubtitle(
     )..layout(maxWidth: size.width * 0.956 - padH * 2);
   }
 
-  final fill = make(buildSpan(
-    text,
-    base.copyWith(color: style.textColor),
-    style.highlightColor,
-  ));
+  final fill = make(
+    buildSpan(
+      text,
+      base.copyWith(color: style.textColor),
+      style.highlightColor,
+    ),
+  );
   final w = fill.width + padH * 2;
   final h = fill.height + padV * 2;
   final left = (size.width - w) / 2;
@@ -2447,16 +2505,18 @@ void _paintSubtitle(
   );
   final at = Offset(left + padH, top + padV);
   if (style.outline) {
-    make(TextSpan(
-      text: stripMarkers(text),
-      style: base.copyWith(
-        foreground: Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = fs * 0.14
-          ..strokeJoin = StrokeJoin.round
-          ..color = const Color(0xFF000000),
+    make(
+      TextSpan(
+        text: stripMarkers(text),
+        style: base.copyWith(
+          foreground: Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = fs * 0.14
+            ..strokeJoin = StrokeJoin.round
+            ..color = const Color(0xFF000000),
+        ),
       ),
-    )).paint(canvas, at);
+    ).paint(canvas, at);
   }
   fill.paint(canvas, at);
 
@@ -2695,14 +2755,16 @@ List<OverlaySlice> buildTimeline({
     );
     if (out.isNotEmpty && out.last.key == next.key) {
       final p = out.removeLast();
-      out.add(OverlaySlice(
-        p.startMs,
-        p.durationMs + next.durationMs,
-        p.text,
-        p.stickers,
-        p.style,
-        p.anim,
-      ));
+      out.add(
+        OverlaySlice(
+          p.startMs,
+          p.durationMs + next.durationMs,
+          p.text,
+          p.stickers,
+          p.style,
+          p.anim,
+        ),
+      );
     } else {
       out.add(next);
     }
@@ -2723,6 +2785,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'error_log.dart';
+import 'frame_presets.dart';
 import 'style_prefs.dart';
 import 'style_sheet.dart';
 import 'subtitle_style.dart';
@@ -2815,8 +2878,8 @@ class _PhotoPageState extends State<PhotoPage> {
     try {
       setState(() => _sel = null);
       await WidgetsBinding.instance.endOfFrame;
-      final box = _canvas.currentContext!.findRenderObject()!
-          as RenderRepaintBoundary;
+      final box =
+          _canvas.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final ratio = box.size.width / box.size.height;
       final crop = math.min(_image.width, _image.height * ratio);
       final image = await box.toImage(
@@ -2949,21 +3012,21 @@ class _PhotoPageState extends State<PhotoPage> {
                     ),
             ),
             if (has) ...[
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final r in const [
-                    ('اصلی', null),
-                    ('۱:۱', 1.0),
-                    ('۴:۵', 0.8),
-                    ('۹:۱۶', 0.5625),
-                  ])
-                    ChoiceChip(
-                      label: Text(r.$1),
-                      selected: _ratio == r.$2,
-                      onSelected: (_) => setState(() => _ratio = r.$2),
-                    ),
-                ],
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final r in kFrames)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: ChoiceChip(
+                          label: Text(r.$1),
+                          selected: _ratio == r.$2,
+                          onSelected: (_) => setState(() => _ratio = r.$2),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -2987,9 +3050,9 @@ class _PhotoPageState extends State<PhotoPage> {
                     onPressed: sel == null
                         ? null
                         : () => setState(() {
-                              _items.remove(sel);
-                              _sel = null;
-                            }),
+                            _items.remove(sel);
+                            _sel = null;
+                          }),
                     icon: const Icon(Icons.delete),
                   ),
                 ],
@@ -3146,11 +3209,13 @@ extension PipelineRun on Pipeline {
 
       final elapsed = clock.elapsedMilliseconds / 1000;
       final factor = audioSeconds > 0 ? elapsed / audioSeconds : 0;
-      end('${cancelRequested ? 'متوقف شد.' : 'تمام شد.'}\n'
-          '${segments.length} بخش زیرنویس '
-          '(${plan.skipped} تکه‌ی بی‌صدا رد شد)\n'
-          'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
-          '(${factor.toStringAsFixed(2)} برابر مدت صدا)');
+      end(
+        '${cancelRequested ? 'متوقف شد.' : 'تمام شد.'}\n'
+        '${segments.length} بخش زیرنویس '
+        '(${plan.skipped} تکه‌ی بی‌صدا رد شد)\n'
+        'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
+        '(${factor.toStringAsFixed(2)} برابر مدت صدا)',
+      );
     } on EngineException catch (e) {
       logError(e);
       end(e.toString());
@@ -3200,8 +3265,10 @@ extension PipelineSetup on Pipeline {
       audioSeconds = audio.seconds;
       denoiseUsed = denoise;
       final secs = audio.seconds.toStringAsFixed(1);
-      end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
-          'حالا «ساخت زیرنویس» را بزنید.');
+      end(
+        'استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
+        'حالا «ساخت زیرنویس» را بزنید.',
+      );
     } on EngineException catch (e) {
       logError(e);
       end(e.toString());
@@ -3284,6 +3351,7 @@ import 'export_picker.dart';
 import 'find_dialog.dart';
 import 'project_io.dart';
 import 'seek_bar.dart';
+import 'frame_presets.dart';
 import 'srt_share.dart';
 import 'timing_ops.dart';
 import 'translate_dialog.dart';
@@ -3323,13 +3391,19 @@ class _PlayerPageState extends State<PlayerPage> {
   void initState() {
     super.initState();
     _vc = VideoPlayerController.file(File(widget.pipeline.videoPath!));
-    _vc.initialize().then((_) {
-      if (!mounted) return;
-      setState(() => _ready = true);
-      _timer = Timer.periodic(const Duration(milliseconds: 120), (_) => _poll());
-    }).catchError((Object e) {
-      if (mounted) setState(() => _error = 'خطا در پخش ویدیو: $e');
-    });
+    _vc
+        .initialize()
+        .then((_) {
+          if (!mounted) return;
+          setState(() => _ready = true);
+          _timer = Timer.periodic(
+            const Duration(milliseconds: 120),
+            (_) => _poll(),
+          );
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _error = 'خطا در پخش ویدیو: $e');
+        });
   }
 
   @override
@@ -3389,9 +3463,8 @@ class _PlayerPageState extends State<PlayerPage> {
       ..clear()
       ..addAll(prev);
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تغییر برگردانده شد.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تغییر برگردانده شد.')));
   }
 
   Future<void> _replaceWord(String word) async {
@@ -3404,9 +3477,8 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     setState(() {});
     if (n != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n مورد جایگزین شد.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n مورد جایگزین شد.')));
     }
   }
 
@@ -3440,9 +3512,8 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     setState(() {});
     if (n != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n زیرنویس ترجمه شد.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n زیرنویس ترجمه شد.')));
     }
   }
 
@@ -3450,9 +3521,8 @@ class _PlayerPageState extends State<PlayerPage> {
     widget.pipeline.history.save(copySegments(_segs));
     restoreOriginals(_segs);
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('متن اصلی برگردانده شد.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('متن اصلی برگردانده شد.')));
   }
 
   Future<void> _togglePlay() async {
@@ -3490,9 +3560,8 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     setState(() {});
     if (n != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$n مورد جایگزین شد.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n مورد جایگزین شد.')));
     }
   }
 
@@ -3511,9 +3580,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final n = fixTimings(_segs);
     if (n > 0) widget.pipeline.history.save(before);
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$n زیرنویس مرتب شد.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$n زیرنویس مرتب شد.')));
   }
 
   void _onMenu(String v) {
@@ -3564,9 +3632,8 @@ class _PlayerPageState extends State<PlayerPage> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطا در ارسال: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('خطا در ارسال: $e')));
     }
   }
 
@@ -3617,7 +3684,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cur = (_current >= 0 && _current < _segs.length) ? _segs[_current] : null;
+    final cur = (_current >= 0 && _current < _segs.length)
+        ? _segs[_current]
+        : null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('زیرنویس روی ویدیو'),
@@ -3627,20 +3696,27 @@ class _PlayerPageState extends State<PlayerPage> {
             icon: const Icon(Icons.undo),
           ),
           IconButton(
+            onPressed: () => showFramePicker(context),
+            icon: const Icon(Icons.aspect_ratio),
+          ),
+          IconButton(
             onPressed: _export,
             icon: const Icon(Icons.movie_creation),
           ),
-          IconButton(
-            onPressed: _openStyle,
-            icon: const Icon(Icons.palette),
-          ),
+          IconButton(onPressed: _openStyle, icon: const Icon(Icons.palette)),
           PopupMenuButton<String>(
             onSelected: _onMenu,
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'add', child: Text('افزودن زیرنویس')),
               PopupMenuItem(value: 'translate', child: Text('ترجمه‌ی زیرنویس')),
-              PopupMenuItem(value: 'restore', child: Text('بازگرداندن متن اصلی')),
-              PopupMenuItem(value: 'shift', child: Text('جابه‌جایی همه‌ی زمان‌ها')),
+              PopupMenuItem(
+                value: 'restore',
+                child: Text('بازگرداندن متن اصلی'),
+              ),
+              PopupMenuItem(
+                value: 'shift',
+                child: Text('جابه‌جایی همه‌ی زمان‌ها'),
+              ),
               PopupMenuItem(value: 'fix', child: Text('رفع هم‌پوشانی')),
               PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
@@ -3653,49 +3729,49 @@ class _PlayerPageState extends State<PlayerPage> {
       body: _error != null
           ? Center(child: Text(_error!))
           : !_ready
-              ? const Center(child: CircularProgressIndicator())
-              : Column(
-                  children: [
-                    VideoWithSubtitles(
-                      controller: _vc,
-                      style: widget.pipeline.style,
-                      stickers: widget.pipeline.stickers,
-                      position: _pos,
-                      segment: cur,
-                      onTapSubtitle: () {
-                        if (cur != null) _edit(cur);
-                      },
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                VideoWithSubtitles(
+                  controller: _vc,
+                  style: widget.pipeline.style,
+                  stickers: widget.pipeline.stickers,
+                  position: _pos,
+                  segment: cur,
+                  onTapSubtitle: () {
+                    if (cur != null) _edit(cur);
+                  },
+                ),
+                SeekBar(
+                  position: _pos,
+                  total: _vc.value.duration,
+                  onSeek: _vc.seekTo,
+                ),
+                IconButton(
+                  iconSize: 40,
+                  onPressed: _togglePlay,
+                  icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: PlayerTabs(
+                    list: SegmentList(
+                      segments: _segs,
+                      current: _current,
+                      onSeek: (s) => _vc.seekTo(s.start),
+                      onEdit: _edit,
+                      onWord: _replaceWord,
                     ),
-                    SeekBar(
-                      position: _pos,
+                    stickers: StickerTab(
+                      store: widget.pipeline.stickers,
+                      position: () => _pos.value,
                       total: _vc.value.duration,
                       onSeek: _vc.seekTo,
                     ),
-                    IconButton(
-                      iconSize: 40,
-                      onPressed: _togglePlay,
-                      icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: PlayerTabs(
-                        list: SegmentList(
-                          segments: _segs,
-                          current: _current,
-                          onSeek: (s) => _vc.seekTo(s.start),
-                          onEdit: _edit,
-                          onWord: _replaceWord,
-                        ),
-                        stickers: StickerTab(
-                          store: widget.pipeline.stickers,
-                          position: () => _pos.value,
-                          total: _vc.value.duration,
-                          onSeek: _vc.seekTo,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
+              ],
+            ),
     );
   }
 }
@@ -3716,7 +3792,10 @@ class PlayerTabs extends StatelessWidget {
       child: Column(
         children: [
           const TabBar(
-            tabs: [Tab(text: 'زیرنویس‌ها'), Tab(text: 'استیکرها')],
+            tabs: [
+              Tab(text: 'زیرنویس‌ها'),
+              Tab(text: 'استیکرها'),
+            ],
           ),
           Expanded(child: TabBarView(children: [list, stickers])),
         ],
@@ -3925,16 +4004,18 @@ List<StickerItem> stickersFromJson(Object? raw, String dir) {
   for (final item in (raw as List<dynamic>? ?? [])) {
     final m = item as Map<String, dynamic>;
     final image = m['image'] as String?;
-    out.add(StickerItem(
-      emoji: m['emoji'] as String?,
-      imagePath: image == null ? null : '$dir/$image',
-      start: _dur(m['start']),
-      end: _dur(m['end']),
-      cx: (m['cx'] as num).toDouble(),
-      cy: (m['cy'] as num).toDouble(),
-      size: (m['size'] as num).toDouble(),
-      rotation: (m['rotation'] as num).toDouble(),
-    ));
+    out.add(
+      StickerItem(
+        emoji: m['emoji'] as String?,
+        imagePath: image == null ? null : '$dir/$image',
+        start: _dur(m['start']),
+        end: _dur(m['end']),
+        cx: (m['cx'] as num).toDouble(),
+        cy: (m['cy'] as num).toDouble(),
+        size: (m['size'] as num).toDouble(),
+        rotation: (m['rotation'] as num).toDouble(),
+      ),
+    );
   }
   return out;
 }
@@ -4011,11 +4092,13 @@ Future<List<ProjectInfo>> listProjects() async {
     if (!f.existsSync()) continue;
     try {
       final m = json.decode(await f.readAsString()) as Map<String, dynamic>;
-      out.add(ProjectInfo(
-        m['id'] as String,
-        (m['name'] as String?) ?? 'پروژه',
-        DateTime.parse(m['savedAt'] as String),
-      ));
+      out.add(
+        ProjectInfo(
+          m['id'] as String,
+          (m['name'] as String?) ?? 'پروژه',
+          DateTime.parse(m['savedAt'] as String),
+        ),
+      );
     } catch (_) {
       continue;
     }
@@ -4063,9 +4146,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _opening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطا در باز کردن پروژه: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('خطا در باز کردن پروژه: $e')));
     }
   }
 
@@ -4168,8 +4250,9 @@ class _SeekBarState extends State<SeekBar> {
     return ValueListenableBuilder<Duration>(
       valueListenable: widget.position,
       builder: (context, pos, _) {
-        final value =
-            (_drag ?? pos.inMilliseconds.toDouble()).clamp(0.0, max).toDouble();
+        final value = (_drag ?? pos.inMilliseconds.toDouble())
+            .clamp(0.0, max)
+            .toDouble();
         return Row(
           children: [
             Padding(
@@ -4317,10 +4400,10 @@ void _split(
   var cut = byWords
       ? words[nl].start
       : s.start +
-          Duration(
-            milliseconds: (total * left.length / (left.length + right.length))
-                .round(),
-          );
+            Duration(
+              milliseconds: (total * left.length / (left.length + right.length))
+                  .round(),
+            );
   const margin = Duration(milliseconds: 100);
   if (cut <= s.start + margin || cut >= s.end - margin) {
     cut = s.start + (s.end - s.start) ~/ 2;
@@ -4406,6 +4489,70 @@ List<SubtitleSegment> _splitByChars(SubtitleSegment s) {
   return out;
 }
 
+# ===== lib/settings_tab.dart =====
+import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
+import 'engine_panel.dart';
+import 'error_log.dart';
+import 'glossary_page.dart';
+import 'pipeline.dart';
+
+class SettingsTab extends StatelessWidget {
+  const SettingsTab({super.key, required this.p, required this.url});
+
+  final Pipeline p;
+  final TextEditingController url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('تنظیمات')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('تم برنامه'),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (var i = 0; i < kThemes.length; i++)
+                ChoiceChip(
+                  avatar: CircleAvatar(backgroundColor: kThemes[i].seed),
+                  label: Text(kThemes[i].name),
+                  selected: themeIndex.value == i,
+                  onSelected: (_) => setTheme(i),
+                ),
+            ],
+          ),
+          const Divider(height: 32),
+          const Text('موتور تشخیص گفتار'),
+          EnginePanel(p: p, url: url),
+          const Divider(height: 32),
+          ListTile(
+            leading: const Icon(Icons.menu_book),
+            title: const Text('واژه‌نامه'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const GlossaryPage()),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.bug_report),
+            title: const Text('ارسال گزارش خطا'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              if (!await shareErrorLog()) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('هنوز خطایی ثبت نشده.')),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 # ===== lib/share_receiver.dart =====
 import 'package:flutter/services.dart';
 
@@ -4485,7 +4632,8 @@ Future<void> shareSrt(
 }) async {
   final dir = await getTemporaryDirectory();
   final path = '${dir.path}/videosub_subtitles.srt';
-  await File(path).writeAsString(buildSrt(segments, startMs: startMs, endMs: endMs));
+  await File(path)
+      .writeAsString(buildSrt(segments, startMs: startMs, endMs: endMs));
   await SharePlus.instance.share(
     ShareParams(
       files: [XFile(path, mimeType: 'application/x-subrip')],
@@ -4639,7 +4787,9 @@ class StickerLayer extends StatelessWidget {
         listenable: Listenable.merge([store, position]),
         builder: (context, _) => LayoutBuilder(
           builder: (context, c) {
-            final visible = store.items.where((s) => s.visibleAt(position.value));
+            final visible = store.items.where(
+              (s) => s.visibleAt(position.value),
+            );
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
@@ -4762,7 +4912,8 @@ class StickerTab extends StatelessWidget {
               Row(
                 children: [
                   FilledButton.tonalIcon(
-                    onPressed: () => addEmojiSticker(context, store, position()),
+                    onPressed: () =>
+                        addEmojiSticker(context, store, position()),
                     icon: const Icon(Icons.emoji_emotions),
                     label: const Text('اموجی'),
                   ),
@@ -5106,7 +5257,10 @@ class _StyleSheet extends StatelessWidget {
               children: [
                 for (final f in kFonts)
                   ChoiceChip(
-                    label: Text(f.label, style: TextStyle(fontFamily: f.family)),
+                    label: Text(
+                      f.label,
+                      style: TextStyle(fontFamily: f.family),
+                    ),
                     selected: style.fontFamily == f.family,
                     onSelected: (_) =>
                         style.update(() => style.fontFamily = f.family),
@@ -5120,7 +5274,10 @@ class _StyleSheet extends StatelessWidget {
               segments: const [
                 ButtonSegment(value: WordMode.full, label: Text('کامل')),
                 ButtonSegment(value: WordMode.single, label: Text('تک‌کلمه')),
-                ButtonSegment(value: WordMode.highlight, label: Text('هایلایت')),
+                ButtonSegment(
+                  value: WordMode.highlight,
+                  label: Text('هایلایت'),
+                ),
                 ButtonSegment(value: WordMode.build, label: Text('تدریجی')),
               ],
               showSelectedIcon: false,
@@ -5346,18 +5503,18 @@ class SubtitleStyle extends ChangeNotifier {
 
   /// Changes whenever something that affects the look changes.
   String get signature => [
-        fontFamily,
-        sizeFactor,
-        textColor.toARGB32(),
-        bgColor.toARGB32(),
-        bgOpacity,
-        bold,
-        outline,
-        wordMode.index,
-        highlightColor.toARGB32(),
-        anim.index,
-        bottomFraction,
-      ].join('|');
+    fontFamily,
+    sizeFactor,
+    textColor.toARGB32(),
+    bgColor.toARGB32(),
+    bgOpacity,
+    bold,
+    outline,
+    wordMode.index,
+    highlightColor.toARGB32(),
+    anim.index,
+    bottomFraction,
+  ].join('|');
 
   TextStyle textStyle(double size) {
     return TextStyle(
@@ -5544,9 +5701,7 @@ Future<int?> showShiftDialog(BuildContext context) {
         for (final ms in const [-1000, -500, -200, 200, 500, 1000])
           SimpleDialogOption(
             onPressed: () => Navigator.of(context).pop(ms),
-            child: Text(
-              '${ms.abs()} میلی‌ثانیه ${ms < 0 ? 'زودتر' : 'دیرتر'}',
-            ),
+            child: Text('${ms.abs()} میلی‌ثانیه ${ms < 0 ? 'زودتر' : 'دیرتر'}'),
           ),
       ],
     ),
@@ -5722,7 +5877,8 @@ class _Translator {
         await Future<void>.delayed(Duration(seconds: wait.clamp(1, 60)));
         continue;
       }
-      final modelProblem = res.statusCode == 400 ||
+      final modelProblem =
+          res.statusCode == 400 ||
           res.statusCode == 403 ||
           res.statusCode == 404;
       if (modelProblem && _model < _models.length - 1) {
@@ -5744,12 +5900,14 @@ class _Translator {
       'messages': [
         {
           'role': 'system',
-          'content': 'You are a professional subtitle translator. Keep each '
+          'content':
+              'You are a professional subtitle translator. Keep each '
               'line short and natural. Never merge or split lines.',
         },
         {
           'role': 'user',
-          'content': 'Translate each of these subtitle lines into $target. '
+          'content':
+              'Translate each of these subtitle lines into $target. '
               'Return ONLY a JSON array with exactly ${lines.length} strings, '
               'in the same order, and no other text.\n${json.encode(lines)}',
         },
@@ -5768,7 +5926,9 @@ class _Translator {
           )
           .timeout(const Duration(seconds: 90));
     } on TimeoutException {
-      throw const EngineException('پاسخی از Groq نرسید. اینترنت یا VPN را چک کنید.');
+      throw const EngineException(
+        'پاسخی از Groq نرسید. اینترنت یا VPN را چک کنید.',
+      );
     } catch (e) {
       throw EngineException('اتصال به Groq ممکن نشد: $e');
     }
@@ -6054,6 +6214,7 @@ Future<bool> burnOverlay({
   required String outPath,
   required int width,
   required int height,
+  required bool pad,
   required int totalMs,
   required int startMs,
   required bool denoise,
@@ -6064,7 +6225,13 @@ Future<bool> burnOverlay({
   required void Function(double) onProgress,
   required void Function(String) onInfo,
 }) async {
-  final filter = '[0:v]scale=$width:$height[b];'
+  final fit = pad
+      ? 'scale=$width:$height:force_original_aspect_ratio=decrease,'
+            'pad=$width:$height:(ow-iw)/2:(oh-ih)/2'
+      : 'scale=$width:$height:force_original_aspect_ratio=increase,'
+            'crop=$width:$height';
+  final filter =
+      '[0:v]$fit,setsar=1[b];'
       '[b][1:v]overlay=0:0:eof_action=pass[v]';
   final hw = '-c:v h264_mediacodec -b:v $bitrate -g 60 -pix_fmt nv12';
   final sw = '-c:v mpeg4 -q:v $mpegQ -pix_fmt yuv420p';
@@ -6077,7 +6244,8 @@ Future<bool> burnOverlay({
   var lastTail = '';
   for (final a in attempts) {
     final audio = a.denoise ? '-af "$kDenoiseFilter" ' : '';
-    final cmd = '-y -ss ${startMs / 1000} -t ${totalMs / 1000} '
+    final cmd =
+        '-y -ss ${startMs / 1000} -t ${totalMs / 1000} '
         '-i "$videoPath" -f concat -safe 0 -i "$listPath" '
         '-filter_complex "$filter" -map "[v]" -map 0:a? ${a.video} '
         '$audio-c:a aac -b:a 128k -movflags +faststart "$outPath"';
@@ -6104,8 +6272,10 @@ Future<bool> burnOverlay({
           onProgress((t / totalMs).clamp(0.0, 1.0).toDouble());
         }
         final speed = stats.getSpeed().toStringAsFixed(2);
-        onInfo('انکودر ${a.label}\n'
-            'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر');
+        onInfo(
+          'انکودر ${a.label}\n'
+          'فریم ${stats.getVideoFrameNumber()} | سرعت $speed برابر',
+        );
       },
     );
 
@@ -6133,6 +6303,7 @@ Future<bool> burnOverlay({
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'frame_presets.dart';
 import 'models.dart';
 import 'sticker_layer.dart';
 import 'sticker_store.dart';
@@ -6166,32 +6337,53 @@ class VideoWithSubtitles extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
-        child: AspectRatio(
-          aspectRatio: controller.value.aspectRatio,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([
-              style,
-              position,
-              ?custom,
-            ]),
-            builder: (context, _) {
-              final eff = custom ?? style;
-              final shown = displayText(segment, position.value, eff.wordMode);
-              final id = segment == null ? 0 : identityHashCode(segment);
-              final word = eff.wordMode == WordMode.single ? shown : '';
-              return Stack(
-                children: [
-                  VideoPlayer(controller),
-                  StickerLayer(store: stickers, position: position),
-                  SubtitleOverlay(
-                    text: shown,
-                    style: eff,
-                    animKey: '$id|$word',
-                    onTap: onTapSubtitle,
-                  ),
-                ],
-              );
-            },
+        child: ListenableBuilder(
+          listenable: videoFrame,
+          builder: (context, _) => AspectRatio(
+            aspectRatio: videoFrame.value ?? controller.value.aspectRatio,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                style,
+                position,
+                ?custom,
+                videoFrame,
+                videoPad,
+              ]),
+              builder: (context, _) {
+                final eff = custom ?? style;
+                final shown = displayText(
+                  segment,
+                  position.value,
+                  eff.wordMode,
+                );
+                final id = segment == null ? 0 : identityHashCode(segment);
+                final word = eff.wordMode == WordMode.single ? shown : '';
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: FittedBox(
+                          fit: videoPad.value ? BoxFit.contain : BoxFit.cover,
+                          clipBehavior: Clip.hardEdge,
+                          child: SizedBox.fromSize(
+                            size: controller.value.size,
+                            child: VideoPlayer(controller),
+                          ),
+                        ),
+                      ),
+                    ),
+                    StickerLayer(store: stickers, position: position),
+                    SubtitleOverlay(
+                      text: shown,
+                      style: eff,
+                      animKey: '$id|$word',
+                      onTap: onTapSubtitle,
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -6207,8 +6399,11 @@ import 'dart:typed_data';
   var pos = 12;
   while (pos + 8 <= b.length) {
     final id = String.fromCharCodes(b.sublist(pos, pos + 4));
-    final size =
-        ByteData.sublistView(b, pos + 4, pos + 8).getUint32(0, Endian.little);
+    final size = ByteData.sublistView(
+      b,
+      pos + 4,
+      pos + 8,
+    ).getUint32(0, Endian.little);
     if (id == 'data') {
       final start = pos + 8;
       final available = b.length - start;
@@ -6326,8 +6521,10 @@ const String kHlClose = '\uE001';
 
 /// Spreads word timings evenly over the segment, in proportion to length.
 void rebuildWords(SubtitleSegment s) {
-  final parts =
-      s.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final parts = s.text
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
   final total = parts.fold<int>(0, (a, w) => a + w.length);
   final ms = (s.end - s.start).inMilliseconds;
   final words = <WordTiming>[];
@@ -6336,11 +6533,13 @@ void rebuildWords(SubtitleSegment s) {
     final from = total == 0 ? 0 : ms * before ~/ total;
     before += w.length;
     final to = total == 0 ? 0 : ms * before ~/ total;
-    words.add(WordTiming(
-      w,
-      s.start + Duration(milliseconds: from),
-      s.start + Duration(milliseconds: to),
-    ));
+    words.add(
+      WordTiming(
+        w,
+        s.start + Duration(milliseconds: from),
+        s.start + Duration(milliseconds: to),
+      ),
+    );
   }
   s.words = words;
 }
@@ -6411,10 +6610,7 @@ class TappableWords extends StatelessWidget {
       runSpacing: 2,
       children: [
         for (final w in words)
-          InkWell(
-            onTap: () => onWord(cleanWord(w)),
-            child: Text(w),
-          ),
+          InkWell(onTap: () => onWord(cleanWord(w)), child: Text(w)),
       ],
     );
   }

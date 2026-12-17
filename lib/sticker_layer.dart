@@ -19,7 +19,9 @@ class StickerLayer extends StatelessWidget {
         listenable: Listenable.merge([store, position]),
         builder: (context, _) => LayoutBuilder(
           builder: (context, c) {
-            final visible = store.items.where((s) => s.visibleAt(position.value));
+            final visible = store.items.where(
+              (s) => s.visibleAt(position.value),
+            );
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [

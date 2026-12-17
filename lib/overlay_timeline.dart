@@ -105,14 +105,16 @@ List<OverlaySlice> buildTimeline({
     );
     if (out.isNotEmpty && out.last.key == next.key) {
       final p = out.removeLast();
-      out.add(OverlaySlice(
-        p.startMs,
-        p.durationMs + next.durationMs,
-        p.text,
-        p.stickers,
-        p.style,
-        p.anim,
-      ));
+      out.add(
+        OverlaySlice(
+          p.startMs,
+          p.durationMs + next.durationMs,
+          p.text,
+          p.stickers,
+          p.style,
+          p.anim,
+        ),
+      );
     } else {
       out.add(next);
     }
