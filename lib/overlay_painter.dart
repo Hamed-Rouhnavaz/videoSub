@@ -24,7 +24,10 @@ void paintOverlay(
     _paintSticker(canvas, size, s, images);
   }
   if (text != null && text.isNotEmpty) {
+    canvas.save();
+    canvas.translate(size.width * (style.centerX - 0.5), 0);
     _paintSubtitle(canvas, size, style, text, anim);
+    canvas.restore();
   }
 }
 
@@ -127,7 +130,13 @@ void _paintSticker(
     }
   } else {
     final tp = TextPainter(
-      text: TextSpan(text: s.emoji ?? '', style: kStickerTextStyle),
+      text: TextSpan(
+        text: s.emoji ?? '',
+        style: kStickerTextStyle.copyWith(
+          color: Color(s.color),
+          fontFamily: s.font,
+        ),
+      ),
       textDirection: textDirectionFor(s.emoji ?? ''),
     )..layout();
     final longest = tp.width > tp.height ? tp.width : tp.height;

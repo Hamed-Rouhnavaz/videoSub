@@ -42,7 +42,10 @@ class StickerView extends StatelessWidget {
         child: Text(
           item.emoji ?? '',
           textDirection: textDirectionFor(item.emoji ?? ''),
-          style: kStickerTextStyle,
+          style: kStickerTextStyle.copyWith(
+            color: Color(item.color),
+            fontFamily: item.font,
+          ),
         ),
       ),
     );

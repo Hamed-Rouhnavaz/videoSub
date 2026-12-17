@@ -581,6 +581,8 @@ class Autosaver with WidgetsBindingObserver {
         k.cy,
         k.size,
         k.rotation,
+        k.color,
+        k.font,
       );
     }
     final st = p.style;
@@ -594,6 +596,7 @@ class Autosaver with WidgetsBindingObserver {
       st.bold,
       st.outline,
       st.bottomFraction,
+      st.centerX,
       st.wordMode.index,
       st.highlightColor.toARGB32(),
     );
@@ -2445,7 +2448,10 @@ void paintOverlay(
     _paintSticker(canvas, size, s, images);
   }
   if (text != null && text.isNotEmpty) {
+    canvas.save();
+    canvas.translate(size.width * (style.centerX - 0.5), 0);
     _paintSubtitle(canvas, size, style, text, anim);
+    canvas.restore();
   }
 }
 
@@ -2548,7 +2554,13 @@ void _paintSticker(
     }
   } else {
     final tp = TextPainter(
-      text: TextSpan(text: s.emoji ?? '', style: kStickerTextStyle),
+      text: TextSpan(
+        text: s.emoji ?? '',
+        style: kStickerTextStyle.copyWith(
+          color: Color(s.color),
+          fontFamily: s.font,
+        ),
+      ),
       textDirection: textDirectionFor(s.emoji ?? ''),
     )..layout();
     final longest = tp.width > tp.height ? tp.width : tp.height;
@@ -2796,6 +2808,10 @@ class _Caption {
   final SubtitleStyle style;
   double x = 0.5;
   double y = 0.8;
+  double scale = 1;
+  double angle = 0;
+  double baseScale = 1;
+  double baseAngle = 0;
 }
 
 class PhotoPage extends StatefulWidget {
@@ -2911,24 +2927,38 @@ class _PhotoPageState extends State<PhotoPage> {
       top: item.y * h,
       child: FractionalTranslation(
         translation: const Offset(-0.5, -0.5),
-        child: GestureDetector(
-          onTap: () => setState(() => _sel = item),
-          onPanUpdate: (d) => setState(() {
-            _sel = item;
-            item.x = (item.x + d.delta.dx / w).clamp(0.0, 1.0);
-            item.y = (item.y + d.delta.dy / h).clamp(0.0, 1.0);
-          }),
-          child: Container(
-            constraints: BoxConstraints(maxWidth: w * 0.9),
-            foregroundDecoration: _sel == item
-                ? BoxDecoration(border: Border.all(color: Colors.white))
-                : null,
-            child: ListenableBuilder(
-              listenable: item.style,
-              builder: (context, _) => SubtitleText(
-                text: item.text,
-                style: item.style,
-                fontSize: item.style.sizeFactor * math.min(w, h),
+        child: Transform.rotate(
+          angle: item.angle,
+          child: GestureDetector(
+            onTap: () => setState(() => _sel = item),
+            onScaleStart: (_) {
+              item.baseScale = item.scale;
+              item.baseAngle = item.angle;
+              setState(() => _sel = item);
+            },
+            onScaleUpdate: (d) => setState(() {
+              // The delta is in the rotated frame; turn it back.
+              final move = Offset.fromDirection(
+                d.focalPointDelta.direction + item.angle,
+                d.focalPointDelta.distance,
+              );
+              item.x = (item.x + move.dx / w).clamp(0.0, 1.0);
+              item.y = (item.y + move.dy / h).clamp(0.0, 1.0);
+              item.scale = (item.baseScale * d.scale).clamp(0.3, 4.0);
+              item.angle = item.baseAngle + d.rotation;
+            }),
+            child: Container(
+              constraints: BoxConstraints(maxWidth: w * 0.9),
+              foregroundDecoration: _sel == item
+                  ? BoxDecoration(border: Border.all(color: Colors.white))
+                  : null,
+              child: ListenableBuilder(
+                listenable: item.style,
+                builder: (context, _) => SubtitleText(
+                  text: item.text,
+                  style: item.style,
+                  fontSize: item.style.sizeFactor * math.min(w, h) * item.scale,
+                ),
               ),
             ),
           ),
@@ -3363,6 +3393,7 @@ import 'segment_ops.dart';
 import 'player_tabs.dart';
 import 'sticker_tab.dart';
 import 'sticker_item.dart';
+import 'text_sheet.dart';
 import 'style_sheet.dart';
 import 'video_with_subtitles.dart';
 
@@ -3586,27 +3617,18 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _addText() async {
     await _vc.pause();
     if (!mounted) return;
-    var value = '';
-    final text = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('متن روی ویدیو'),
-        content: TextFormField(autofocus: true, onChanged: (v) => value = v),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(value.trim()),
-            child: const Text('افزودن'),
-          ),
-        ],
-      ),
-    );
-    if (text == null || text.isEmpty || !mounted) return;
     final start = _pos.value;
     var end = start + const Duration(seconds: 3);
     if (end > _vc.value.duration) end = _vc.value.duration;
-    widget.pipeline.stickers.add(
-      StickerItem(emoji: text, start: start, end: end, size: 0.7, cy: 0.25),
+    final item = StickerItem(
+      emoji: 'متن',
+      start: start,
+      end: end,
+      size: 0.7,
+      cy: 0.25,
     );
+    widget.pipeline.stickers.add(item);
+    await showTextSheet(context, widget.pipeline.stickers, item);
   }
 
   Future<void> _openTiming() async {
@@ -4066,6 +4088,8 @@ List<Map<String, dynamic>> stickersToJson(List<StickerItem> list) {
         'cy': k.cy,
         'size': k.size,
         'rotation': k.rotation,
+        'color': k.color,
+        'font': k.font,
       },
   ];
 }
@@ -4085,6 +4109,8 @@ List<StickerItem> stickersFromJson(Object? raw, String dir) {
         cy: (m['cy'] as num).toDouble(),
         size: (m['size'] as num).toDouble(),
         rotation: (m['rotation'] as num).toDouble(),
+        color: m['color'] as int? ?? 0xFFFFFFFF,
+        font: m['font'] as String?,
       ),
     );
   }
@@ -4101,6 +4127,7 @@ Map<String, dynamic> styleToJson(SubtitleStyle s) {
     'bold': s.bold,
     'outline': s.outline,
     'bottom': s.bottomFraction,
+    'x': s.centerX,
     'mode': s.wordMode.name,
     'hl': s.highlightColor.toARGB32(),
     'anim': s.anim.name,
@@ -4116,6 +4143,7 @@ void applyStyleJson(SubtitleStyle s, Object? raw) {
   s.bgOpacity = (m['bgOpacity'] as num?)?.toDouble() ?? s.bgOpacity;
   s.bold = m['bold'] as bool? ?? s.bold;
   s.outline = m['outline'] as bool? ?? s.outline;
+  s.centerX = (m['x'] as num?)?.toDouble() ?? 0.5;
   s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
   s.highlightColor = Color((m['hl'] as int?) ?? s.highlightColor.toARGB32());
   s.anim = SubtitleAnim.values.firstWhere(
@@ -4820,9 +4848,16 @@ class StickerItem {
     this.cy = 0.5,
     this.size = 0.2,
     this.rotation = 0,
+    this.color = 0xFFFFFFFF,
+    this.font,
   });
 
-  final String? emoji;
+  String? emoji;
+  int color;
+  String? font;
+
+  bool get isText =>
+      RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(emoji ?? '');
   String? imagePath;
   Duration start;
   Duration end;
@@ -4842,6 +4877,7 @@ import 'package:flutter/material.dart';
 import 'sticker_item.dart';
 import 'sticker_store.dart';
 import 'sticker_view.dart';
+import 'text_sheet.dart';
 
 /// Shows the stickers visible at the current position and lets the user
 /// drag, pinch and rotate them.
@@ -4864,7 +4900,8 @@ class StickerLayer extends StatelessWidget {
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
-                for (final s in visible) _sticker(s, c.maxWidth, c.maxHeight),
+                for (final s in visible)
+                  _sticker(context, s, c.maxWidth, c.maxHeight),
               ],
             );
           },
@@ -4873,7 +4910,7 @@ class StickerLayer extends StatelessWidget {
     );
   }
 
-  Widget _sticker(StickerItem s, double w, double h) {
+  Widget _sticker(BuildContext context, StickerItem s, double w, double h) {
     final side = s.size * w;
     final selected = store.selected == s;
     return Positioned(
@@ -4883,6 +4920,7 @@ class StickerLayer extends StatelessWidget {
       height: side,
       child: GestureDetector(
         onTap: () => store.select(s),
+        onDoubleTap: s.isText ? () => showTextSheet(context, store, s) : null,
         onScaleStart: (_) {
           store.select(s);
           s.baseSize = s.size;
@@ -5066,7 +5104,10 @@ class StickerView extends StatelessWidget {
         child: Text(
           item.emoji ?? '',
           textDirection: textDirectionFor(item.emoji ?? ''),
-          style: kStickerTextStyle,
+          style: kStickerTextStyle.copyWith(
+            color: Color(item.color),
+            fontFamily: item.font,
+          ),
         ),
       ),
     );
@@ -5531,22 +5572,32 @@ class SubtitleOverlay extends StatelessWidget {
           }
           return Align(
             alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: 8,
-                right: 8,
-                bottom: c.maxHeight * style.bottomFraction,
-              ),
-              child: GestureDetector(
-                onTap: onTap,
-                onVerticalDragUpdate: (d) => style.update(() {
-                  style.bottomFraction =
-                      (style.bottomFraction - d.delta.dy / c.maxHeight).clamp(
-                        0.02,
-                        0.8,
-                      );
-                }),
-                child: content,
+            child: Transform.translate(
+              offset: Offset((style.centerX - 0.5) * c.maxWidth, 0),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 8,
+                  right: 8,
+                  bottom: c.maxHeight * style.bottomFraction,
+                ),
+                child: GestureDetector(
+                  onTap: onTap,
+                  onPanUpdate: (d) => style.update(() {
+                    style.centerX = (style.centerX + d.delta.dx / c.maxWidth)
+                        .clamp(0.1, 0.9);
+                    style.bottomFraction =
+                        (style.bottomFraction - d.delta.dy / c.maxHeight).clamp(
+                          0.02,
+                          0.8,
+                        );
+                  }),
+                  onPanEnd: (_) {
+                    if ((style.centerX - 0.5).abs() < 0.03) {
+                      style.update(() => style.centerX = 0.5);
+                    }
+                  },
+                  child: content,
+                ),
               ),
             ),
           );
@@ -5576,6 +5627,7 @@ class SubtitleStyle extends ChangeNotifier {
   Color highlightColor = const Color(0xFFFFEB3B);
   SubtitleAnim anim = SubtitleAnim.none;
   double bottomFraction = 0.06;
+  double centerX = 0.5;
 
   void update(VoidCallback change) {
     change();
@@ -5594,7 +5646,8 @@ class SubtitleStyle extends ChangeNotifier {
       ..wordMode = wordMode
       ..highlightColor = highlightColor
       ..anim = anim
-      ..bottomFraction = bottomFraction;
+      ..bottomFraction = bottomFraction
+      ..centerX = centerX;
   }
 
   /// Changes whenever something that affects the look changes.
@@ -5610,6 +5663,7 @@ class SubtitleStyle extends ChangeNotifier {
     highlightColor.toARGB32(),
     anim.index,
     bottomFraction,
+    centerX,
   ].join('|');
 
   TextStyle textStyle(double size) {
@@ -5692,6 +5746,72 @@ TextDirection textDirectionFor(String s) {
   return RegExp(r'[\u0600-\u06FF]').hasMatch(s)
       ? TextDirection.rtl
       : TextDirection.ltr;
+}
+
+# ===== lib/text_sheet.dart =====
+import 'package:flutter/material.dart';
+
+import 'color_swatches.dart';
+import 'font_catalog.dart';
+import 'sticker_item.dart';
+import 'sticker_store.dart';
+
+/// Edits the words, color and font of a text on the video.
+Future<void> showTextSheet(
+  BuildContext context,
+  StickerStore store,
+  StickerItem item,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  initialValue: item.emoji,
+                  decoration: const InputDecoration(labelText: 'متن'),
+                  onChanged: (v) {
+                    if (v.trim().isEmpty) return;
+                    store.update(() => item.emoji = v.trim());
+                  },
+                ),
+                const SizedBox(height: 16),
+                ColorSwatches(
+                  selected: Color(item.color),
+                  onPick: (c) => store.update(() => item.color = c.toARGB32()),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final f in kFonts)
+                      ChoiceChip(
+                        label: Text(f.label),
+                        selected: item.font == f.family,
+                        onSelected: (_) =>
+                            store.update(() => item.font = f.family),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 # ===== lib/time_stepper.dart =====

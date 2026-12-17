@@ -66,6 +66,8 @@ List<Map<String, dynamic>> stickersToJson(List<StickerItem> list) {
         'cy': k.cy,
         'size': k.size,
         'rotation': k.rotation,
+        'color': k.color,
+        'font': k.font,
       },
   ];
 }
@@ -85,6 +87,8 @@ List<StickerItem> stickersFromJson(Object? raw, String dir) {
         cy: (m['cy'] as num).toDouble(),
         size: (m['size'] as num).toDouble(),
         rotation: (m['rotation'] as num).toDouble(),
+        color: m['color'] as int? ?? 0xFFFFFFFF,
+        font: m['font'] as String?,
       ),
     );
   }
@@ -101,6 +105,7 @@ Map<String, dynamic> styleToJson(SubtitleStyle s) {
     'bold': s.bold,
     'outline': s.outline,
     'bottom': s.bottomFraction,
+    'x': s.centerX,
     'mode': s.wordMode.name,
     'hl': s.highlightColor.toARGB32(),
     'anim': s.anim.name,
@@ -116,6 +121,7 @@ void applyStyleJson(SubtitleStyle s, Object? raw) {
   s.bgOpacity = (m['bgOpacity'] as num?)?.toDouble() ?? s.bgOpacity;
   s.bold = m['bold'] as bool? ?? s.bold;
   s.outline = m['outline'] as bool? ?? s.outline;
+  s.centerX = (m['x'] as num?)?.toDouble() ?? 0.5;
   s.bottomFraction = (m['bottom'] as num?)?.toDouble() ?? s.bottomFraction;
   s.highlightColor = Color((m['hl'] as int?) ?? s.highlightColor.toARGB32());
   s.anim = SubtitleAnim.values.firstWhere(

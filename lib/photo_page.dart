@@ -23,6 +23,10 @@ class _Caption {
   final SubtitleStyle style;
   double x = 0.5;
   double y = 0.8;
+  double scale = 1;
+  double angle = 0;
+  double baseScale = 1;
+  double baseAngle = 0;
 }
 
 class PhotoPage extends StatefulWidget {
@@ -138,24 +142,38 @@ class _PhotoPageState extends State<PhotoPage> {
       top: item.y * h,
       child: FractionalTranslation(
         translation: const Offset(-0.5, -0.5),
-        child: GestureDetector(
-          onTap: () => setState(() => _sel = item),
-          onPanUpdate: (d) => setState(() {
-            _sel = item;
-            item.x = (item.x + d.delta.dx / w).clamp(0.0, 1.0);
-            item.y = (item.y + d.delta.dy / h).clamp(0.0, 1.0);
-          }),
-          child: Container(
-            constraints: BoxConstraints(maxWidth: w * 0.9),
-            foregroundDecoration: _sel == item
-                ? BoxDecoration(border: Border.all(color: Colors.white))
-                : null,
-            child: ListenableBuilder(
-              listenable: item.style,
-              builder: (context, _) => SubtitleText(
-                text: item.text,
-                style: item.style,
-                fontSize: item.style.sizeFactor * math.min(w, h),
+        child: Transform.rotate(
+          angle: item.angle,
+          child: GestureDetector(
+            onTap: () => setState(() => _sel = item),
+            onScaleStart: (_) {
+              item.baseScale = item.scale;
+              item.baseAngle = item.angle;
+              setState(() => _sel = item);
+            },
+            onScaleUpdate: (d) => setState(() {
+              // The delta is in the rotated frame; turn it back.
+              final move = Offset.fromDirection(
+                d.focalPointDelta.direction + item.angle,
+                d.focalPointDelta.distance,
+              );
+              item.x = (item.x + move.dx / w).clamp(0.0, 1.0);
+              item.y = (item.y + move.dy / h).clamp(0.0, 1.0);
+              item.scale = (item.baseScale * d.scale).clamp(0.3, 4.0);
+              item.angle = item.baseAngle + d.rotation;
+            }),
+            child: Container(
+              constraints: BoxConstraints(maxWidth: w * 0.9),
+              foregroundDecoration: _sel == item
+                  ? BoxDecoration(border: Border.all(color: Colors.white))
+                  : null,
+              child: ListenableBuilder(
+                listenable: item.style,
+                builder: (context, _) => SubtitleText(
+                  text: item.text,
+                  style: item.style,
+                  fontSize: item.style.sizeFactor * math.min(w, h) * item.scale,
+                ),
               ),
             ),
           ),

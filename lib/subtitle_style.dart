@@ -17,6 +17,7 @@ class SubtitleStyle extends ChangeNotifier {
   Color highlightColor = const Color(0xFFFFEB3B);
   SubtitleAnim anim = SubtitleAnim.none;
   double bottomFraction = 0.06;
+  double centerX = 0.5;
 
   void update(VoidCallback change) {
     change();
@@ -35,7 +36,8 @@ class SubtitleStyle extends ChangeNotifier {
       ..wordMode = wordMode
       ..highlightColor = highlightColor
       ..anim = anim
-      ..bottomFraction = bottomFraction;
+      ..bottomFraction = bottomFraction
+      ..centerX = centerX;
   }
 
   /// Changes whenever something that affects the look changes.
@@ -51,6 +53,7 @@ class SubtitleStyle extends ChangeNotifier {
     highlightColor.toARGB32(),
     anim.index,
     bottomFraction,
+    centerX,
   ].join('|');
 
   TextStyle textStyle(double size) {

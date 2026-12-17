@@ -50,22 +50,32 @@ class SubtitleOverlay extends StatelessWidget {
           }
           return Align(
             alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: 8,
-                right: 8,
-                bottom: c.maxHeight * style.bottomFraction,
-              ),
-              child: GestureDetector(
-                onTap: onTap,
-                onVerticalDragUpdate: (d) => style.update(() {
-                  style.bottomFraction =
-                      (style.bottomFraction - d.delta.dy / c.maxHeight).clamp(
-                        0.02,
-                        0.8,
-                      );
-                }),
-                child: content,
+            child: Transform.translate(
+              offset: Offset((style.centerX - 0.5) * c.maxWidth, 0),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 8,
+                  right: 8,
+                  bottom: c.maxHeight * style.bottomFraction,
+                ),
+                child: GestureDetector(
+                  onTap: onTap,
+                  onPanUpdate: (d) => style.update(() {
+                    style.centerX = (style.centerX + d.delta.dx / c.maxWidth)
+                        .clamp(0.1, 0.9);
+                    style.bottomFraction =
+                        (style.bottomFraction - d.delta.dy / c.maxHeight).clamp(
+                          0.02,
+                          0.8,
+                        );
+                  }),
+                  onPanEnd: (_) {
+                    if ((style.centerX - 0.5).abs() < 0.03) {
+                      style.update(() => style.centerX = 0.5);
+                    }
+                  },
+                  child: content,
+                ),
               ),
             ),
           );

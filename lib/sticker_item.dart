@@ -10,9 +10,16 @@ class StickerItem {
     this.cy = 0.5,
     this.size = 0.2,
     this.rotation = 0,
+    this.color = 0xFFFFFFFF,
+    this.font,
   });
 
-  final String? emoji;
+  String? emoji;
+  int color;
+  String? font;
+
+  bool get isText =>
+      RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(emoji ?? '');
   String? imagePath;
   Duration start;
   Duration end;

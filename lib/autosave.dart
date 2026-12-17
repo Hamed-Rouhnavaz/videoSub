@@ -37,6 +37,8 @@ class Autosaver with WidgetsBindingObserver {
         k.cy,
         k.size,
         k.rotation,
+        k.color,
+        k.font,
       );
     }
     final st = p.style;
@@ -50,6 +52,7 @@ class Autosaver with WidgetsBindingObserver {
       st.bold,
       st.outline,
       st.bottomFraction,
+      st.centerX,
       st.wordMode.index,
       st.highlightColor.toARGB32(),
     );

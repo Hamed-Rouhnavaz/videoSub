@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'sticker_item.dart';
 import 'sticker_store.dart';
 import 'sticker_view.dart';
+import 'text_sheet.dart';
 
 /// Shows the stickers visible at the current position and lets the user
 /// drag, pinch and rotate them.
@@ -25,7 +26,8 @@ class StickerLayer extends StatelessWidget {
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
-                for (final s in visible) _sticker(s, c.maxWidth, c.maxHeight),
+                for (final s in visible)
+                  _sticker(context, s, c.maxWidth, c.maxHeight),
               ],
             );
           },
@@ -34,7 +36,7 @@ class StickerLayer extends StatelessWidget {
     );
   }
 
-  Widget _sticker(StickerItem s, double w, double h) {
+  Widget _sticker(BuildContext context, StickerItem s, double w, double h) {
     final side = s.size * w;
     final selected = store.selected == s;
     return Positioned(
@@ -44,6 +46,7 @@ class StickerLayer extends StatelessWidget {
       height: side,
       child: GestureDetector(
         onTap: () => store.select(s),
+        onDoubleTap: s.isText ? () => showTextSheet(context, store, s) : null,
         onScaleStart: (_) {
           store.select(s);
           s.baseSize = s.size;

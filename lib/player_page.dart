@@ -25,6 +25,7 @@ import 'segment_ops.dart';
 import 'player_tabs.dart';
 import 'sticker_tab.dart';
 import 'sticker_item.dart';
+import 'text_sheet.dart';
 import 'style_sheet.dart';
 import 'video_with_subtitles.dart';
 
@@ -248,27 +249,18 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _addText() async {
     await _vc.pause();
     if (!mounted) return;
-    var value = '';
-    final text = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('متن روی ویدیو'),
-        content: TextFormField(autofocus: true, onChanged: (v) => value = v),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(value.trim()),
-            child: const Text('افزودن'),
-          ),
-        ],
-      ),
-    );
-    if (text == null || text.isEmpty || !mounted) return;
     final start = _pos.value;
     var end = start + const Duration(seconds: 3);
     if (end > _vc.value.duration) end = _vc.value.duration;
-    widget.pipeline.stickers.add(
-      StickerItem(emoji: text, start: start, end: end, size: 0.7, cy: 0.25),
+    final item = StickerItem(
+      emoji: 'متن',
+      start: start,
+      end: end,
+      size: 0.7,
+      cy: 0.25,
     );
+    widget.pipeline.stickers.add(item);
+    await showTextSheet(context, widget.pipeline.stickers, item);
   }
 
   Future<void> _openTiming() async {
