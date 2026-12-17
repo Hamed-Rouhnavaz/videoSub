@@ -55,7 +55,7 @@ class SubtitleStyle extends ChangeNotifier {
 
   TextStyle textStyle(double size) {
     return TextStyle(
-      fontFamily: fontFamily,
+      fontFamily: fontFamily ?? 'Roboto',
       fontSize: size,
       fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
       fontVariations: [FontVariation('wght', bold ? 700 : 400)],

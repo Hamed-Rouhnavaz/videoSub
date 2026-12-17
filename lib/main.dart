@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'app_theme.dart';
 import 'error_log.dart';
 import 'home_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorLog();
+  await loadTheme();
   runApp(const VideoSubApp());
 }
 
@@ -14,13 +16,16 @@ class VideoSubApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'videoSub',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      builder: (context, child) =>
-          Directionality(textDirection: TextDirection.rtl, child: child!),
-      home: const HomePage(),
+    return ValueListenableBuilder<int>(
+      valueListenable: themeIndex,
+      builder: (context, i, _) => MaterialApp(
+        title: 'videoSub',
+        debugShowCheckedModeBanner: false,
+        theme: kThemes[i].data,
+        builder: (context, child) =>
+            Directionality(textDirection: TextDirection.rtl, child: child!),
+        home: const HomePage(),
+      ),
     );
   }
 }
