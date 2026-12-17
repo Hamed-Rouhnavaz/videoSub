@@ -24,6 +24,7 @@ import 'segment_list.dart';
 import 'segment_ops.dart';
 import 'player_tabs.dart';
 import 'sticker_tab.dart';
+import 'sticker_item.dart';
 import 'style_sheet.dart';
 import 'video_with_subtitles.dart';
 
@@ -244,6 +245,73 @@ class _PlayerPageState extends State<PlayerPage> {
         .showSnackBar(SnackBar(content: Text('$n زیرنویس مرتب شد.')));
   }
 
+  Future<void> _addText() async {
+    await _vc.pause();
+    if (!mounted) return;
+    var value = '';
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('متن روی ویدیو'),
+        content: TextFormField(autofocus: true, onChanged: (v) => value = v),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(value.trim()),
+            child: const Text('افزودن'),
+          ),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty || !mounted) return;
+    final start = _pos.value;
+    var end = start + const Duration(seconds: 3);
+    if (end > _vc.value.duration) end = _vc.value.duration;
+    widget.pipeline.stickers.add(
+      StickerItem(emoji: text, start: start, end: end, size: 0.7, cy: 0.25),
+    );
+  }
+
+  Future<void> _openTiming() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final item in const [
+              ('shift', 'جابه‌جایی همه‌ی زمان‌ها'),
+              ('fix', 'رفع هم‌پوشانی'),
+              ('trim', 'برش ویدیو'),
+            ])
+              ListTile(
+                title: Text(item.$2),
+                onTap: () => Navigator.of(context).pop(item.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (v != null && mounted) _onMenu(v);
+  }
+
+  Widget _tool(IconData icon, String label, VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon),
+              Text(label, style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _onMenu(String v) {
     switch (v) {
       case 'shift':
@@ -355,15 +423,6 @@ class _PlayerPageState extends State<PlayerPage> {
             onPressed: widget.pipeline.history.canUndo ? _undo : null,
             icon: const Icon(Icons.undo),
           ),
-          IconButton(
-            onPressed: () => showFramePicker(context),
-            icon: const Icon(Icons.aspect_ratio),
-          ),
-          IconButton(
-            onPressed: _export,
-            icon: const Icon(Icons.movie_creation),
-          ),
-          IconButton(onPressed: _openStyle, icon: const Icon(Icons.palette)),
           PopupMenuButton<String>(
             onSelected: _onMenu,
             itemBuilder: (_) => const [
@@ -373,12 +432,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 value: 'restore',
                 child: Text('بازگرداندن متن اصلی'),
               ),
-              PopupMenuItem(
-                value: 'shift',
-                child: Text('جابه‌جایی همه‌ی زمان‌ها'),
-              ),
-              PopupMenuItem(value: 'fix', child: Text('رفع هم‌پوشانی')),
-              PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
               PopupMenuItem(value: 'srt', child: Text('ارسال زیرنویس (SRT)')),
@@ -386,6 +439,26 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ],
       ),
+      bottomNavigationBar: !_ready
+          ? null
+          : Material(
+              elevation: 8,
+              child: SafeArea(
+                child: Row(
+                  children: [
+                    _tool(Icons.palette, 'استایل', _openStyle),
+                    _tool(Icons.title, 'متن', _addText),
+                    _tool(
+                      Icons.aspect_ratio,
+                      'اندازه',
+                      () => showFramePicker(context),
+                    ),
+                    _tool(Icons.timer, 'زمان‌بندی', _openTiming),
+                    _tool(Icons.movie_creation, 'خروجی', _export),
+                  ],
+                ),
+              ),
+            ),
       body: _error != null
           ? Center(child: Text(_error!))
           : !_ready

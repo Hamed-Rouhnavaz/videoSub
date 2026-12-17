@@ -30,7 +30,7 @@ class VideoWithSubtitles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.of(context).size.height * 0.45;
+    final maxHeight = MediaQuery.of(context).size.height * 0.4;
     final custom = segment?.style;
     return Center(
       child: ConstrainedBox(

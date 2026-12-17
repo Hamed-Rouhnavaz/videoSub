@@ -56,7 +56,17 @@ class SubtitleOverlay extends StatelessWidget {
                 right: 8,
                 bottom: c.maxHeight * style.bottomFraction,
               ),
-              child: GestureDetector(onTap: onTap, child: content),
+              child: GestureDetector(
+                onTap: onTap,
+                onVerticalDragUpdate: (d) => style.update(() {
+                  style.bottomFraction =
+                      (style.bottomFraction - d.delta.dy / c.maxHeight).clamp(
+                        0.02,
+                        0.8,
+                      );
+                }),
+                child: content,
+              ),
             ),
           );
         },

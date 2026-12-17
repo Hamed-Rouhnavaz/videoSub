@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'highlight_span.dart';
 import 'sticker_item.dart';
+import 'sticker_view.dart';
 import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
 import 'text_direction.dart';
@@ -126,11 +127,8 @@ void _paintSticker(
     }
   } else {
     final tp = TextPainter(
-      text: TextSpan(
-        text: s.emoji ?? '',
-        style: const TextStyle(fontSize: 100),
-      ),
-      textDirection: TextDirection.ltr,
+      text: TextSpan(text: s.emoji ?? '', style: kStickerTextStyle),
+      textDirection: textDirectionFor(s.emoji ?? ''),
     )..layout();
     final longest = tp.width > tp.height ? tp.width : tp.height;
     canvas.scale(side / longest);
