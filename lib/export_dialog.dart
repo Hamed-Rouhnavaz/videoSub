@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'export_job.dart';
 import 'progress_panel.dart';
@@ -29,6 +30,16 @@ Future<void> showExportDialog(BuildContext context, ExportJob job) {
             ),
           ),
           actions: [
+            if (!job.running && job.outPath != null)
+              TextButton.icon(
+                onPressed: () => SharePlus.instance.share(
+                  ShareParams(
+                    files: [XFile(job.outPath!, mimeType: 'video/mp4')],
+                  ),
+                ),
+                icon: const Icon(Icons.share),
+                label: const Text('ارسال'),
+              ),
             if (job.running)
               TextButton(
                 onPressed: job.cancelled ? null : job.cancel,

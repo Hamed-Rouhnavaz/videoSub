@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'background_keeper.dart';
+import 'error_log.dart';
 import 'export_quality.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
@@ -21,6 +22,7 @@ class ExportJob extends ChangeNotifier {
   double progress = 0;
   String status = 'در حال آماده‌سازی...';
   String info = '';
+  String? outPath;
   bool running = true;
   bool cancelled = false;
 
@@ -118,13 +120,15 @@ class ExportJob extends ChangeNotifier {
       }
       _set('در حال ذخیره در گالری...', 0.97);
       await Gal.putVideo(out);
-      await File(out).delete();
+      outPath = out;
       Directory(dir).deleteSync(recursive: true);
       info = '';
       _set('تمام شد. ویدیو در گالری گوشی ذخیره شد.', 1);
     } on EngineException catch (e) {
+      if (!cancelled) logError(e);
       _set(e.toString(), 0);
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       _set('خطا: $e', 0);
     }
     await BackgroundKeeper.stop();

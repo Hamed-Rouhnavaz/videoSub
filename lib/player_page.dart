@@ -12,6 +12,7 @@ import 'find_dialog.dart';
 import 'project_io.dart';
 import 'seek_bar.dart';
 import 'srt_share.dart';
+import 'timing_ops.dart';
 import 'translate_dialog.dart';
 import 'translator.dart';
 import 'trim_sheet.dart';
@@ -222,8 +223,32 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _shift() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final ms = await showShiftDialog(context);
+    if (ms == null || !mounted) return;
+    widget.pipeline.history.save(copySegments(_segs));
+    shiftSegments(_segs, ms);
+    setState(() {});
+  }
+
+  void _fixTimings() {
+    final before = copySegments(_segs);
+    final n = fixTimings(_segs);
+    if (n > 0) widget.pipeline.history.save(before);
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$n زیرنویس مرتب شد.')),
+    );
+  }
+
   void _onMenu(String v) {
     switch (v) {
+      case 'shift':
+        _shift();
+      case 'fix':
+        _fixTimings();
       case 'add':
         _addSegment();
       case 'translate':
@@ -342,6 +367,8 @@ class _PlayerPageState extends State<PlayerPage> {
               PopupMenuItem(value: 'add', child: Text('افزودن زیرنویس')),
               PopupMenuItem(value: 'translate', child: Text('ترجمه‌ی زیرنویس')),
               PopupMenuItem(value: 'restore', child: Text('بازگرداندن متن اصلی')),
+              PopupMenuItem(value: 'shift', child: Text('جابه‌جایی همه‌ی زمان‌ها')),
+              PopupMenuItem(value: 'fix', child: Text('رفع هم‌پوشانی')),
               PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),

@@ -1,6 +1,8 @@
 import 'package:file_selector/file_selector.dart';
 
 import 'audio_extractor.dart';
+import 'error_log.dart';
+import 'style_prefs.dart';
 import 'models.dart';
 import 'pipeline.dart';
 
@@ -26,6 +28,7 @@ extension PipelineSetup on Pipeline {
     videoPath = path;
     begin(Phase.extracting);
     try {
+      await applyDefaultStyle(style);
       final audio = await extractAudio(path, denoise: denoise);
       wavPath = audio.path;
       audioSeconds = audio.seconds;
@@ -34,8 +37,10 @@ extension PipelineSetup on Pipeline {
       end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
           'حالا «ساخت زیرنویس» را بزنید.');
     } on EngineException catch (e) {
+      logError(e);
       end(e.toString());
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       end('خطا: $e');
     }
   }
@@ -52,8 +57,10 @@ extension PipelineSetup on Pipeline {
       final ok = await whisper.isModelReady();
       end(ok ? 'مدل دانلود شد و آماده است.' : 'فایل مدل معتبر به نظر نمی‌رسد.');
     } on EngineException catch (e) {
+      logError(e);
       end(e.toString());
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       end('خطا: $e');
     }
   }

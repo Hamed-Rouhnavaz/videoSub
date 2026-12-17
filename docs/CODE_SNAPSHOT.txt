@@ -1018,8 +1018,56 @@ class _EnginePanelState extends State<EnginePanel> {
   }
 }
 
+# ===== lib/error_log.dart =====
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+Future<File> _logFile() async {
+  final dir = await getApplicationDocumentsDirectory();
+  return File('${dir.path}/error_log.txt');
+}
+
+/// Appends one error to the log. Never throws.
+Future<void> logError(Object error, [StackTrace? stack]) async {
+  try {
+    final file = await _logFile();
+    if (file.existsSync() && file.lengthSync() > 100000) file.deleteSync();
+    file.writeAsStringSync(
+      '--- ${DateTime.now()}\n$error\n${stack ?? ''}\n',
+      mode: FileMode.append,
+    );
+  } catch (_) {}
+}
+
+/// Records errors that nothing else catches.
+void installErrorLog() {
+  final old = FlutterError.onError;
+  FlutterError.onError = (details) {
+    old?.call(details);
+    logError(details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    logError(error, stack);
+    return false;
+  };
+}
+
+/// Opens the share sheet; returns false when there is nothing to send.
+Future<bool> shareErrorLog() async {
+  final file = await _logFile();
+  if (!file.existsSync()) return false;
+  await SharePlus.instance.share(
+    ShareParams(files: [XFile(file.path, mimeType: 'text/plain')]),
+  );
+  return true;
+}
+
 # ===== lib/export_dialog.dart =====
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'export_job.dart';
 import 'progress_panel.dart';
@@ -1050,6 +1098,16 @@ Future<void> showExportDialog(BuildContext context, ExportJob job) {
             ),
           ),
           actions: [
+            if (!job.running && job.outPath != null)
+              TextButton.icon(
+                onPressed: () => SharePlus.instance.share(
+                  ShareParams(
+                    files: [XFile(job.outPath!, mimeType: 'video/mp4')],
+                  ),
+                ),
+                icon: const Icon(Icons.share),
+                label: const Text('ارسال'),
+              ),
             if (job.running)
               TextButton(
                 onPressed: job.cancelled ? null : job.cancel,
@@ -1079,6 +1137,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'background_keeper.dart';
+import 'error_log.dart';
 import 'export_quality.dart';
 import 'models.dart';
 import 'overlay_renderer.dart';
@@ -1091,6 +1150,7 @@ class ExportJob extends ChangeNotifier {
   double progress = 0;
   String status = 'در حال آماده‌سازی...';
   String info = '';
+  String? outPath;
   bool running = true;
   bool cancelled = false;
 
@@ -1188,13 +1248,15 @@ class ExportJob extends ChangeNotifier {
       }
       _set('در حال ذخیره در گالری...', 0.97);
       await Gal.putVideo(out);
-      await File(out).delete();
+      outPath = out;
       Directory(dir).deleteSync(recursive: true);
       info = '';
       _set('تمام شد. ویدیو در گالری گوشی ذخیره شد.', 1);
     } on EngineException catch (e) {
+      if (!cancelled) logError(e);
       _set(e.toString(), 0);
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       _set('خطا: $e', 0);
     }
     await BackgroundKeeper.stop();
@@ -1872,6 +1934,7 @@ TextSpan buildSpan(String text, TextStyle base, Color highlight) {
 import 'package:flutter/material.dart';
 
 import 'engine_panel.dart';
+import 'error_log.dart';
 import 'glossary_page.dart';
 import 'pipeline.dart';
 import 'pipeline_run.dart';
@@ -1956,6 +2019,18 @@ class HomeBody extends StatelessWidget {
             onPressed: p.busy ? null : onOpenProjects,
             icon: const Icon(Icons.folder_open),
             label: const Text('پروژه‌های ذخیره‌شده'),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              if (!await shareErrorLog()) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('هنوز خطایی ثبت نشده.')),
+                );
+              }
+            },
+            icon: const Icon(Icons.bug_report),
+            label: const Text('ارسال گزارش خطا'),
           ),
           const SizedBox(height: 16),
           if (p.busy) ProgressPanel(value: p.barValue),
@@ -2043,9 +2118,14 @@ class _HomePageState extends State<HomePage> {
 # ===== lib/main.dart =====
 import 'package:flutter/material.dart';
 
+import 'error_log.dart';
 import 'home_page.dart';
 
-void main() => runApp(const VideoSubApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  installErrorLog();
+  runApp(const VideoSubApp());
+}
 
 class VideoSubApp extends StatelessWidget {
   const VideoSubApp({super.key});
@@ -2592,6 +2672,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'audio_chunker.dart';
 import 'audio_extractor.dart';
+import 'error_log.dart';
 import 'glossary.dart';
 import 'models.dart';
 import 'pipeline.dart';
@@ -2662,8 +2743,10 @@ extension PipelineRun on Pipeline {
           'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
           '(${factor.toStringAsFixed(2)} برابر مدت صدا)');
     } on EngineException catch (e) {
+      logError(e);
       end(e.toString());
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       end('خطا: $e');
     } finally {
       await engine.release();
@@ -2675,6 +2758,8 @@ extension PipelineRun on Pipeline {
 import 'package:file_selector/file_selector.dart';
 
 import 'audio_extractor.dart';
+import 'error_log.dart';
+import 'style_prefs.dart';
 import 'models.dart';
 import 'pipeline.dart';
 
@@ -2700,6 +2785,7 @@ extension PipelineSetup on Pipeline {
     videoPath = path;
     begin(Phase.extracting);
     try {
+      await applyDefaultStyle(style);
       final audio = await extractAudio(path, denoise: denoise);
       wavPath = audio.path;
       audioSeconds = audio.seconds;
@@ -2708,8 +2794,10 @@ extension PipelineSetup on Pipeline {
       end('استخراج صدا موفق بود (مدت صدا: $secs ثانیه).\n'
           'حالا «ساخت زیرنویس» را بزنید.');
     } on EngineException catch (e) {
+      logError(e);
       end(e.toString());
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       end('خطا: $e');
     }
   }
@@ -2726,8 +2814,10 @@ extension PipelineSetup on Pipeline {
       final ok = await whisper.isModelReady();
       end(ok ? 'مدل دانلود شد و آماده است.' : 'فایل مدل معتبر به نظر نمی‌رسد.');
     } on EngineException catch (e) {
+      logError(e);
       end(e.toString());
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       end('خطا: $e');
     }
   }
@@ -2786,6 +2876,7 @@ import 'find_dialog.dart';
 import 'project_io.dart';
 import 'seek_bar.dart';
 import 'srt_share.dart';
+import 'timing_ops.dart';
 import 'translate_dialog.dart';
 import 'translator.dart';
 import 'trim_sheet.dart';
@@ -2996,8 +3087,32 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _shift() async {
+    await _vc.pause();
+    if (!mounted) return;
+    final ms = await showShiftDialog(context);
+    if (ms == null || !mounted) return;
+    widget.pipeline.history.save(copySegments(_segs));
+    shiftSegments(_segs, ms);
+    setState(() {});
+  }
+
+  void _fixTimings() {
+    final before = copySegments(_segs);
+    final n = fixTimings(_segs);
+    if (n > 0) widget.pipeline.history.save(before);
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$n زیرنویس مرتب شد.')),
+    );
+  }
+
   void _onMenu(String v) {
     switch (v) {
+      case 'shift':
+        _shift();
+      case 'fix':
+        _fixTimings();
       case 'add':
         _addSegment();
       case 'translate':
@@ -3116,6 +3231,8 @@ class _PlayerPageState extends State<PlayerPage> {
               PopupMenuItem(value: 'add', child: Text('افزودن زیرنویس')),
               PopupMenuItem(value: 'translate', child: Text('ترجمه‌ی زیرنویس')),
               PopupMenuItem(value: 'restore', child: Text('بازگرداندن متن اصلی')),
+              PopupMenuItem(value: 'shift', child: Text('جابه‌جایی همه‌ی زمان‌ها')),
+              PopupMenuItem(value: 'fix', child: Text('رفع هم‌پوشانی')),
               PopupMenuItem(value: 'trim', child: Text('برش ویدیو')),
               PopupMenuItem(value: 'find', child: Text('پیدا و جایگزین')),
               PopupMenuItem(value: 'save', child: Text('ذخیره‌ی پروژه')),
@@ -4347,6 +4464,30 @@ class LabeledSlider extends StatelessWidget {
   }
 }
 
+# ===== lib/style_prefs.dart =====
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'project_json.dart';
+import 'subtitle_style.dart';
+
+const _key = 'default_style_v1';
+
+/// Remembers [style] as the starting look of new videos.
+Future<void> saveDefaultStyle(SubtitleStyle style) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(_key, json.encode(styleToJson(style)));
+}
+
+/// Puts the saved default (or the built-in look) into [style].
+Future<void> applyDefaultStyle(SubtitleStyle style) async {
+  final prefs = await SharedPreferences.getInstance();
+  final raw = prefs.getString(_key);
+  final data = raw == null ? styleToJson(SubtitleStyle()) : json.decode(raw);
+  style.update(() => applyStyleJson(style, data));
+}
+
 # ===== lib/style_presets.dart =====
 import 'package:flutter/material.dart';
 
@@ -4481,6 +4622,7 @@ import 'package:flutter/material.dart';
 import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
+import 'style_prefs.dart';
 import 'style_presets.dart';
 import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
@@ -4525,6 +4667,15 @@ class _StyleSheet extends StatelessWidget {
                   Navigator.of(context).pop();
                 },
                 child: const Text('استفاده از استایل کلی'),
+              ),
+            if (onReset == null)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await saveDefaultStyle(style);
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+                icon: const Icon(Icons.push_pin),
+                label: const Text('ذخیره به‌عنوان استایل پیش‌فرض'),
               ),
             const Text('قالب آماده'),
             const SizedBox(height: 8),
@@ -4919,6 +5070,78 @@ class TimeStepper extends StatelessWidget {
       ],
     );
   }
+}
+
+# ===== lib/timing_ops.dart =====
+import 'package:flutter/material.dart';
+
+import 'models.dart';
+
+/// Moves all subtitles by [ms]; nothing is pushed before zero.
+void shiftSegments(List<SubtitleSegment> list, int ms) {
+  if (list.isEmpty) return;
+  var first = list.first.start.inMilliseconds;
+  for (final s in list) {
+    if (s.start.inMilliseconds < first) first = s.start.inMilliseconds;
+  }
+  final d = Duration(milliseconds: ms < -first ? -first : ms);
+  for (final s in list) {
+    s.start += d;
+    s.end += d;
+    for (final w in [...s.words, ...?s.originalWords]) {
+      w.start += d;
+      w.end += d;
+    }
+  }
+}
+
+/// Removes overlaps and lengthens very short subtitles.
+/// Returns how many subtitles changed.
+int fixTimings(List<SubtitleSegment> list) {
+  const minLen = Duration(milliseconds: 600);
+  const minGap = Duration(milliseconds: 300);
+  list.sort((a, b) => a.start.compareTo(b.start));
+  final before = [for (final s in list) (s.start, s.end)];
+  for (var i = 0; i < list.length; i++) {
+    final s = list[i];
+    if (s.end < s.start + minLen) s.end = s.start + minLen;
+    if (i + 1 >= list.length) continue;
+    final next = list[i + 1];
+    if (next.start < s.start + minGap) next.start = s.start + minGap;
+    if (s.end > next.start) s.end = next.start;
+  }
+  var changed = 0;
+  for (var i = 0; i < list.length; i++) {
+    final s = list[i];
+    if (before[i] == (s.start, s.end)) continue;
+    changed++;
+    for (final w in s.words) {
+      if (w.start < s.start) w.start = s.start;
+      if (w.start > s.end) w.start = s.end;
+      if (w.end > s.end) w.end = s.end;
+      if (w.end < w.start) w.end = w.start;
+    }
+  }
+  return changed;
+}
+
+/// Asks how far to move; returns milliseconds (positive means later).
+Future<int?> showShiftDialog(BuildContext context) {
+  return showDialog<int>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('جابه‌جایی همه‌ی زمان‌ها'),
+      children: [
+        for (final ms in const [-1000, -500, -200, 200, 500, 1000])
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(ms),
+            child: Text(
+              '${ms.abs()} میلی‌ثانیه ${ms < 0 ? 'زودتر' : 'دیرتر'}',
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 # ===== lib/translate_dialog.dart =====

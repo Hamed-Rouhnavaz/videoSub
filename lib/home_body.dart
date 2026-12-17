@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'engine_panel.dart';
+import 'error_log.dart';
 import 'glossary_page.dart';
 import 'pipeline.dart';
 import 'pipeline_run.dart';
@@ -85,6 +86,18 @@ class HomeBody extends StatelessWidget {
             onPressed: p.busy ? null : onOpenProjects,
             icon: const Icon(Icons.folder_open),
             label: const Text('پروژه‌های ذخیره‌شده'),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              if (!await shareErrorLog()) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('هنوز خطایی ثبت نشده.')),
+                );
+              }
+            },
+            icon: const Icon(Icons.bug_report),
+            label: const Text('ارسال گزارش خطا'),
           ),
           const SizedBox(height: 16),
           if (p.busy) ProgressPanel(value: p.barValue),

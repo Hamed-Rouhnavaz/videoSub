@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'color_swatches.dart';
 import 'font_catalog.dart';
 import 'style_controls.dart';
+import 'style_prefs.dart';
 import 'style_presets.dart';
 import 'subtitle_anim.dart';
 import 'subtitle_style.dart';
@@ -47,6 +48,15 @@ class _StyleSheet extends StatelessWidget {
                   Navigator.of(context).pop();
                 },
                 child: const Text('استفاده از استایل کلی'),
+              ),
+            if (onReset == null)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await saveDefaultStyle(style);
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+                icon: const Icon(Icons.push_pin),
+                label: const Text('ذخیره به‌عنوان استایل پیش‌فرض'),
               ),
             const Text('قالب آماده'),
             const SizedBox(height: 8),

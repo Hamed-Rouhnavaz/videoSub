@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'error_log.dart';
 import 'home_page.dart';
 
-void main() => runApp(const VideoSubApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  installErrorLog();
+  runApp(const VideoSubApp());
+}
 
 class VideoSubApp extends StatelessWidget {
   const VideoSubApp({super.key});

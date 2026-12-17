@@ -2,6 +2,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'audio_chunker.dart';
 import 'audio_extractor.dart';
+import 'error_log.dart';
 import 'glossary.dart';
 import 'models.dart';
 import 'pipeline.dart';
@@ -72,8 +73,10 @@ extension PipelineRun on Pipeline {
           'زمان پردازش: ${elapsed.toStringAsFixed(1)} ثانیه '
           '(${factor.toStringAsFixed(2)} برابر مدت صدا)');
     } on EngineException catch (e) {
+      logError(e);
       end(e.toString());
-    } catch (e) {
+    } catch (e, st) {
+      logError(e, st);
       end('خطا: $e');
     } finally {
       await engine.release();
