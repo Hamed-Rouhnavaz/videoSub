@@ -5,6 +5,7 @@ import 'engine_panel.dart';
 import 'error_log.dart';
 import 'glossary_page.dart';
 import 'pipeline.dart';
+import 'user_fonts.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key, required this.p, required this.url});
@@ -42,6 +43,23 @@ class SettingsTab extends StatelessWidget {
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const GlossaryPage()),
             ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.font_download),
+            title: const Text('افزودن فونت (ttf یا otf)'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                final name = await addUserFont();
+                if (name != null) {
+                  messenger.showSnackBar(
+                    SnackBar(content: Text('فونت $name اضافه شد.')),
+                  );
+                }
+              } catch (e) {
+                messenger.showSnackBar(SnackBar(content: Text('خطا: $e')));
+              }
+            },
           ),
           ListTile(
             leading: const Icon(Icons.bug_report),

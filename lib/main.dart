@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'error_log.dart';
 import 'home_page.dart';
+import 'user_fonts.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorLog();
   await loadTheme();
+  await loadUserFonts();
   runApp(const VideoSubApp());
 }
 

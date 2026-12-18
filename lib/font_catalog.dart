@@ -5,7 +5,7 @@ class FontChoice {
   final String label;
 }
 
-const List<FontChoice> kFonts = [
+final List<FontChoice> kFonts = [
   FontChoice(null, 'پیش‌فرض'),
   FontChoice('Vazirmatn', 'وزیرمتن'),
   FontChoice('Lalezar', 'لاله‌زار'),
