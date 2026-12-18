@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 
 import 'audio_extractor.dart';
 import 'error_log.dart';
+import 'frame_presets.dart';
 import 'style_prefs.dart';
 import 'models.dart';
 import 'pipeline.dart';
@@ -29,6 +30,8 @@ extension PipelineSetup on Pipeline {
     begin(Phase.extracting);
     try {
       await applyDefaultStyle(style);
+      videoFrame.value = null;
+      videoPad.value = false;
       final audio = await extractAudio(path, denoise: denoise);
       wavPath = audio.path;
       audioSeconds = audio.seconds;

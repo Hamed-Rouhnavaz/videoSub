@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'logo_sticker.dart';
 import 'sticker_actions.dart';
 import 'sticker_editor.dart';
 import 'sticker_store.dart';
@@ -42,6 +43,14 @@ class StickerTab extends StatelessWidget {
                     onPressed: () => addImageSticker(store, position()),
                     icon: const Icon(Icons.image),
                     label: const Text('تصویر'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: () => addLogoSticker(store, total),
+                    onLongPress: () =>
+                        addLogoSticker(store, total, change: true),
+                    icon: const Icon(Icons.branding_watermark),
+                    label: const Text('لوگو'),
                   ),
                 ],
               ),

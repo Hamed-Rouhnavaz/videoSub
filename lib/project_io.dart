@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'frame_presets.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'project_json.dart';
@@ -54,6 +55,8 @@ Future<void> saveProject(Pipeline p) async {
     'stickers': stickersToJson(items),
     'style': styleToJson(p.style),
     'trim': {'s': p.trimStartMs, 'e': p.trimEndMs},
+    'frame': videoFrame.value,
+    'pad': videoPad.value,
   };
   await File('${dir.path}/project.json').writeAsString(json.encode(data));
 }
@@ -75,6 +78,8 @@ Future<void> loadProject(Pipeline p, String id) async {
   final trim = m['trim'] as Map<String, dynamic>?;
   p.trimStartMs = (trim?['s'] as num?)?.toInt() ?? 0;
   p.trimEndMs = (trim?['e'] as num?)?.toInt();
+  videoFrame.value = (m['frame'] as num?)?.toDouble();
+  videoPad.value = m['pad'] as bool? ?? false;
   p.segments
     ..clear()
     ..addAll(segmentsFromJson(m['segments']));

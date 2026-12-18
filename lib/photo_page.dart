@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'error_log.dart';
+import 'story_tools.dart';
 import 'frame_presets.dart';
 import 'project_json.dart';
 import 'style_prefs.dart';
@@ -282,6 +283,28 @@ class _PhotoPageState extends State<PhotoPage> {
     } catch (e, st) {
       logError(e, st);
     }
+  }
+
+  Future<void> _addFile(File f) async {
+    final image = await decodeImageFromList(await f.readAsBytes());
+    final size = Size(image.width.toDouble(), image.height.toDouble());
+    image.dispose();
+    if (!mounted) return;
+    _s(() {
+      _slides.add(_Slide(f.path, size));
+      _cur = _slides.length - 1;
+      _sel = null;
+    });
+  }
+
+  Future<void> _background() async {
+    final f = await showBackgroundSheet(context, _ratio ?? 9 / 16);
+    if (f != null) await _addFile(f);
+  }
+
+  Future<void> _ai() async {
+    final f = await showAiSheet(context, _ratio ?? 9 / 16);
+    if (f != null) await _addFile(f);
   }
 
   Future<void> _pick() async {
@@ -780,6 +803,8 @@ class _PhotoPageState extends State<PhotoPage> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
+                    _btn(Icons.wallpaper, 'پس‌زمینه', _background),
+                    _btn(Icons.auto_awesome, 'هوش مصنوعی', _ai),
                     _btn(Icons.title, 'متن', _addText),
                     _btn(Icons.dashboard_customize, 'قالب', _templateSheet),
                     _btn(Icons.emoji_emotions, 'استیکر', _stickerSheet),
