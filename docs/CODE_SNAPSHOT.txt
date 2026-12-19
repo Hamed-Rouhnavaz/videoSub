@@ -340,6 +340,334 @@ flutter {
     </queries>
 </manifest>
 
+# ===== lib/ai_chat_page.dart =====
+import 'package:flutter/material.dart';
+
+import 'ai_chat_service.dart';
+
+const List<String> _kStarters = [
+  'ایده برای استوری اینستاگرام',
+  'کپشن برای پست معرفی محصول',
+  'ایده‌ی کاور برای ریلز',
+];
+
+class AiChatPage extends StatefulWidget {
+  const AiChatPage({super.key});
+
+  @override
+  State<AiChatPage> createState() => _AiChatPageState();
+}
+
+class _AiChatPageState extends State<AiChatPage> {
+  final TextEditingController _text = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    aiChat.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    aiChat.removeListener(_changed);
+    _text.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _send([String? preset]) {
+    final t = preset ?? _text.text;
+    if (preset == null) _text.clear();
+    aiChat.send(t);
+  }
+
+  Widget _bubble(BuildContext context, ChatMsg m) {
+    final cs = Theme.of(context).colorScheme;
+    return Align(
+      alignment: m.mine
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.all(10),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.82,
+        ),
+        decoration: BoxDecoration(
+          color: m.mine ? cs.primaryContainer : cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: SelectableText(
+          m.text,
+          style: TextStyle(
+            color: m.mine ? cs.onPrimaryContainer : cs.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _empty() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.forum_outlined, size: 48),
+            const SizedBox(height: 12),
+            const Text(
+              'با دستیار حرف بزن؛ برای ایده، کپشن و طراحی استوری و پست.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final s in _kStarters)
+                  ActionChip(label: Text(s), onPressed: () => _send(s)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = aiChat.busy;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('دستیار'),
+        actions: [
+          IconButton(
+            tooltip: 'گفتگوی تازه',
+            onPressed: aiChat.messages.isEmpty ? null : aiChat.clear,
+            icon: const Icon(Icons.delete_sweep),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: aiChat.messages.isEmpty
+                ? _empty()
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.all(12),
+                    itemCount: aiChat.messages.length,
+                    itemBuilder: (context, i) =>
+                        _bubble(context, aiChat.messages[i]),
+                  ),
+          ),
+          if (busy) const LinearProgressIndicator(),
+          if (aiChat.error.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(
+                aiChat.error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _text,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        hintText: 'بنویس...',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: busy ? null : _send,
+                    icon: const Icon(Icons.send),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+# ===== lib/ai_chat_service.dart =====
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'api_key_store.dart';
+
+class ChatMsg {
+  const ChatMsg(this.mine, this.text);
+
+  final bool mine;
+  final String text;
+}
+
+const String _kChatUrl = 'https://api.groq.com/openai/v1/chat/completions';
+const String _kModelsUrl = 'https://api.groq.com/openai/v1/models';
+const List<String> _kChatModels = [
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
+];
+
+const String _kChatSystem =
+    'You are a friendly creative assistant inside a Persian photo and video '
+    'editing app. The user makes Instagram stories, posts, reels covers and '
+    'subtitled videos. Reply in Persian unless the user writes in another '
+    'language. Be short and practical: give concrete ideas, caption texts, '
+    'color and layout suggestions. Use plain text only, no markdown, no '
+    'asterisks, no tables.';
+
+/// One shared conversation, used by the assistant tab and the photo page.
+class AiChat extends ChangeNotifier {
+  final List<ChatMsg> messages = [];
+  bool busy = false;
+  String error = '';
+  List<String>? _alive;
+
+  void clear() {
+    messages.clear();
+    error = '';
+    notifyListeners();
+  }
+
+  Future<void> send(String text) async {
+    final t = text.trim();
+    if (t.isEmpty || busy) return;
+    messages.add(ChatMsg(true, t));
+    error = '';
+    busy = true;
+    notifyListeners();
+    try {
+      messages.add(ChatMsg(false, await _ask()));
+    } catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+    }
+    busy = false;
+    notifyListeners();
+  }
+
+  /// Keeps only the models that Groq still lists, so a retired model is
+  /// skipped instead of breaking the chat.
+  Future<List<String>> _models(String key) async {
+    final cached = _alive;
+    if (cached != null) return cached;
+    var list = List<String>.from(_kChatModels);
+    try {
+      final res = await http
+          .get(
+            Uri.parse(_kModelsUrl),
+            headers: {'Authorization': 'Bearer $key'},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final m = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final ids = (m['data'] as List)
+            .map((e) => (e as Map)['id'])
+            .whereType<String>()
+            .toSet();
+        final alive = list.where(ids.contains).toList();
+        if (alive.isNotEmpty) list = alive;
+      }
+    } catch (_) {
+      // keep the default list
+    }
+    _alive = list;
+    return list;
+  }
+
+  Future<String> _ask() async {
+    final key = await ApiKeyStore.load();
+    if (key.isEmpty) {
+      throw Exception('اول کلید Groq را در تنظیمات ذخیره کن.');
+    }
+    final recent = messages.length > 12
+        ? messages.sublist(messages.length - 12)
+        : messages;
+    final body = [
+      {'role': 'system', 'content': _kChatSystem},
+      for (final m in recent)
+        {'role': m.mine ? 'user' : 'assistant', 'content': m.text},
+    ];
+    var why = '';
+    String? fatal;
+    for (final model in await _models(key)) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse(_kChatUrl),
+              headers: {
+                'Authorization': 'Bearer $key',
+                'Content-Type': 'application/json',
+              },
+              body: json.encode({
+                'model': model,
+                'temperature': 0.7,
+                'messages': body,
+              }),
+            )
+            .timeout(const Duration(seconds: 60));
+        if (res.statusCode == 401) {
+          fatal = 'کلید Groq درست نیست.';
+          break;
+        }
+        if (res.statusCode == 429) {
+          fatal = 'سقف رایگان Groq پر شده؛ چند دقیقه بعد امتحان کن.';
+          break;
+        }
+        if (res.statusCode != 200) {
+          why = 'کد ${res.statusCode}';
+          continue;
+        }
+        final m = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final raw =
+            (m['choices'] as List).first['message']['content'] as String?;
+        final text = (raw ?? '')
+            .replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '')
+            .trim();
+        if (text.isNotEmpty) return text;
+        why = 'جواب خالی';
+      } catch (e) {
+        why = e.toString();
+      }
+    }
+    throw Exception(fatal ?? 'دستیار جواب نداد ($why). کلید و VPN را چک کن.');
+  }
+}
+
+final AiChat aiChat = AiChat();
+
 # ===== lib/api_key_store.dart =====
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -2194,6 +2522,7 @@ class HomeBody extends StatelessWidget {
 # ===== lib/home_page.dart =====
 import 'package:flutter/material.dart';
 
+import 'ai_chat_page.dart';
 import 'autosave.dart';
 import 'home_body.dart';
 import 'photo_page.dart';
@@ -2269,6 +2598,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const PhotoPage(),
+            const AiChatPage(),
             SettingsTab(p: _p, url: _url),
           ],
         ),
@@ -2278,6 +2608,7 @@ class _HomePageState extends State<HomePage> {
           destinations: const [
             NavigationDestination(icon: Icon(Icons.movie), label: 'ویدیو'),
             NavigationDestination(icon: Icon(Icons.photo), label: 'عکس'),
+            NavigationDestination(icon: Icon(Icons.forum), label: 'دستیار'),
             NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
           ],
         ),
@@ -3132,6 +3463,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'ai_chat_page.dart';
 import 'error_log.dart';
 import 'story_tools.dart';
 import 'frame_presets.dart';
@@ -3420,6 +3752,12 @@ class _PhotoPageState extends State<PhotoPage> {
   Future<void> _background() async {
     final f = await showBackgroundSheet(context, _ratio ?? 9 / 16);
     if (f != null) await _addFile(f);
+  }
+
+  void _assistant() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+    );
   }
 
   Future<void> _ai() async {
@@ -3925,6 +4263,7 @@ class _PhotoPageState extends State<PhotoPage> {
                   children: [
                     _btn(Icons.wallpaper, 'پس‌زمینه', _background),
                     _btn(Icons.auto_awesome, 'هوش مصنوعی', _ai),
+                    _btn(Icons.forum, 'دستیار', _assistant),
                     _btn(Icons.title, 'متن', _addText),
                     _btn(Icons.dashboard_customize, 'قالب', _templateSheet),
                     _btn(Icons.emoji_emotions, 'استیکر', _stickerSheet),

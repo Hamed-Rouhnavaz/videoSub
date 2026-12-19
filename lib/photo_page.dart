@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'ai_chat_page.dart';
 import 'error_log.dart';
 import 'story_tools.dart';
 import 'frame_presets.dart';
@@ -300,6 +301,12 @@ class _PhotoPageState extends State<PhotoPage> {
   Future<void> _background() async {
     final f = await showBackgroundSheet(context, _ratio ?? 9 / 16);
     if (f != null) await _addFile(f);
+  }
+
+  void _assistant() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+    );
   }
 
   Future<void> _ai() async {
@@ -805,6 +812,7 @@ class _PhotoPageState extends State<PhotoPage> {
                   children: [
                     _btn(Icons.wallpaper, 'پس‌زمینه', _background),
                     _btn(Icons.auto_awesome, 'هوش مصنوعی', _ai),
+                    _btn(Icons.forum, 'دستیار', _assistant),
                     _btn(Icons.title, 'متن', _addText),
                     _btn(Icons.dashboard_customize, 'قالب', _templateSheet),
                     _btn(Icons.emoji_emotions, 'استیکر', _stickerSheet),

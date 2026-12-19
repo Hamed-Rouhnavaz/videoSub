@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'ai_chat_page.dart';
 import 'autosave.dart';
 import 'home_body.dart';
 import 'photo_page.dart';
@@ -75,6 +76,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const PhotoPage(),
+            const AiChatPage(),
             SettingsTab(p: _p, url: _url),
           ],
         ),
@@ -84,6 +86,7 @@ class _HomePageState extends State<HomePage> {
           destinations: const [
             NavigationDestination(icon: Icon(Icons.movie), label: 'ویدیو'),
             NavigationDestination(icon: Icon(Icons.photo), label: 'عکس'),
+            NavigationDestination(icon: Icon(Icons.forum), label: 'دستیار'),
             NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
           ],
         ),
