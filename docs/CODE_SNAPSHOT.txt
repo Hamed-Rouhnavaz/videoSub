@@ -6031,11 +6031,17 @@ import 'api_key_store.dart';
 import 'image_make.dart';
 
 class BgSpec {
-  const BgSpec(this.name, this.colors, {this.radial = false});
+  const BgSpec(
+    this.name,
+    this.colors, {
+    this.radial = false,
+    this.solid = false,
+  });
 
   final String name;
   final List<Color> colors;
   final bool radial;
+  final bool solid;
 
   Gradient get gradient => radial
       ? RadialGradient(
@@ -6051,6 +6057,10 @@ class BgSpec {
 }
 
 const List<BgSpec> kBackgrounds = [
+  BgSpec('سفید', [Colors.white, Colors.white], solid: true),
+  BgSpec('مشکی ساده', [Color(0xFF000000), Color(0xFF000000)], solid: true),
+  BgSpec('خاکستری', [Color(0xFFE0E0E0), Color(0xFFE0E0E0)], solid: true),
+  BgSpec('کرم ساده', [Color(0xFFFFF4E6), Color(0xFFFFF4E6)], solid: true),
   BgSpec('غروب', [Color(0xFFFF9A8B), Color(0xFFFF6A88), Color(0xFFFF99AC)]),
   BgSpec('اقیانوس', [Color(0xFF2193B0), Color(0xFF6DD5ED)]),
   BgSpec('بنفش', [Color(0xFF4A00E0), Color(0xFF8E2DE2)]),
@@ -6089,7 +6099,7 @@ Future<File> renderBackground(BgSpec spec, double ratio) async {
   final rect = Rect.fromLTWH(0, 0, w, h);
   c.drawRect(rect, Paint()..shader = spec.gradient.createShader(rect));
   final r = math.Random(spec.name.hashCode);
-  for (var i = 0; i < 12; i++) {
+  for (var i = 0; i < (spec.solid ? 0 : 12); i++) {
     c.drawCircle(
       Offset(r.nextDouble() * w, r.nextDouble() * h),
       40 + r.nextDouble() * 150,
@@ -6146,59 +6156,90 @@ Future<File?> showBackgroundSheet(BuildContext context, double ratio) async {
   return spec == null ? null : renderBackground(spec, ratio);
 }
 
+const List<String> _kPromptModels = [
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+];
+
+const String _kPromptSystem =
+    'You write prompts for an AI image generator. The user describes the '
+    'image they want in Persian (sometimes English words written in Persian '
+    'letters, for example "بک‌گراند" means background). Reply with ONE English '
+    'prompt of 15 to 40 words: subject, style, colors, lighting, composition. '
+    'If they only ask for a plain colored background, describe a plain flat '
+    'solid color background with nothing on it. Output only the prompt.';
+
+/// Turns the Persian description into an English prompt. Never returns
+/// Persian text: if the translation fails, it throws a clear message.
 Future<String> _toEnglish(String text) async {
   if (!RegExp(r'[^\x00-\x7F]').hasMatch(text)) return text;
   final key = await ApiKeyStore.load();
-  if (key.isEmpty) return text;
-  try {
-    final res = await http
-        .post(
-          Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
-          headers: {
-            'Authorization': 'Bearer $key',
-            'Content-Type': 'application/json',
-          },
-          body: json.encode({
-            'model': 'llama-3.3-70b-versatile',
-            'temperature': 0.3,
-            'messages': [
-              {
-                'role': 'system',
-                'content': 'Turn the user text into one short English prompt for an image generator. Output only the prompt.',
-              },
-              {'role': 'user', 'content': text},
-            ],
-          }),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (res.statusCode != 200) return text;
-    final m = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-    return ((m['choices'] as List).first['message']['content'] as String)
-        .trim();
-  } catch (_) {
-    return text;
+  if (key.isEmpty) {
+    throw Exception(
+      'برای توضیح فارسی، کلید Groq را در تنظیمات ذخیره کن (یا توضیح را انگلیسی بنویس).',
+    );
   }
+  var why = '';
+  for (final model in _kPromptModels) {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+            headers: {
+              'Authorization': 'Bearer $key',
+              'Content-Type': 'application/json',
+            },
+            body: json.encode({
+              'model': model,
+              'temperature': 0.4,
+              'messages': [
+                {'role': 'system', 'content': _kPromptSystem},
+                {'role': 'user', 'content': text},
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200) {
+        why = 'کد ${res.statusCode}';
+        continue;
+      }
+      final m = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final out = ((m['choices'] as List).first['message']['content'] as String)
+          .trim();
+      if (out.isNotEmpty) return out;
+      why = 'جواب خالی';
+    } catch (e) {
+      why = e.toString();
+    }
+  }
+  throw Exception(
+    'ترجمه‌ی توضیح با Groq انجام نشد ($why). کلید و VPN را چک کن.',
+  );
+}
+
+class AiImage {
+  const AiImage(this.file, this.engine, this.prompt);
+
+  final File file;
+  final String engine;
+  final String prompt;
 }
 
 /// Makes an image with the best engine available: Cloudflare FLUX when its
 /// keys are saved, otherwise free Pollinations. Returns the file and engine.
-Future<(File, String)> generateAiImage(String prompt, double ratio) async {
+Future<AiImage> generateAiImage(String prompt, double ratio) async {
   final english = await _toEnglish(prompt.trim());
   int snap(double v) => (v / 8).round() * 8;
   final w = ratio <= 1 ? snap(1280 * ratio) : 1280;
   final h = ratio <= 1 ? 1280 : snap(1280 / ratio);
-  final made = await makeImage(
-    '$english, no text, no letters, no watermark',
-    w,
-    h,
-  );
+  final made = await makeImage(english, w, h);
   final bytes = await cropToRatio(made.bytes, ratio);
   final dir = await _folder('ai_images');
   final ext = isPng(bytes) ? 'png' : 'jpg';
   final stamp = DateTime.now().millisecondsSinceEpoch;
   final f = File('${dir.path}/ai_$stamp.$ext');
   await f.writeAsBytes(bytes);
-  return (f, made.engine);
+  return AiImage(f, made.engine, english);
 }
 
 Future<File?> showAiSheet(BuildContext context, double ratio) {
@@ -6221,6 +6262,7 @@ class _AiSheet extends StatefulWidget {
 class _AiSheetState extends State<_AiSheet> {
   String _prompt = '';
   String _engine = '';
+  String _english = '';
   bool _busy = false;
   String? _error;
   File? _result;
@@ -6232,11 +6274,12 @@ class _AiSheetState extends State<_AiSheet> {
       _error = null;
     });
     try {
-      final (f, engine) = await generateAiImage(_prompt, widget.ratio);
+      final r = await generateAiImage(_prompt, widget.ratio);
       if (mounted) {
         setState(() {
-          _result = f;
-          _engine = engine;
+          _result = r.file;
+          _engine = r.engine;
+          _english = r.prompt;
         });
       }
     } catch (e) {
@@ -6278,11 +6321,17 @@ class _AiSheetState extends State<_AiSheet> {
               const SizedBox(height: 12),
               if (result != null)
                 SizedBox(height: 260, child: Image.file(result)),
-              if (result != null && _engine.isNotEmpty)
+              if (result != null && _engine.isNotEmpty) ...[
                 Text(
                   'ساخته‌شده با $_engine',
                   style: const TextStyle(fontSize: 12),
                 ),
+                Text(
+                  _english,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ],
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
                 Text(
