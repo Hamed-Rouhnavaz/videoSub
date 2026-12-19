@@ -2286,6 +2286,302 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+# ===== lib/image_engine.dart =====
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+/// A service that turns an English prompt into image bytes.
+abstract class ImageEngine {
+  String get name;
+
+  Future<Uint8List> generate(String prompt, int width, int height);
+}
+
+/// Free service, no key needed (can be slow or limited).
+class PollinationsEngine implements ImageEngine {
+  @override
+  String get name => 'Pollinations';
+
+  @override
+  Future<Uint8List> generate(String prompt, int width, int height) async {
+    final text = Uri.encodeComponent(prompt);
+    final seed = math.Random().nextInt(1 << 30);
+    final url = 'https://image.pollinations.ai/prompt/$text'
+        '?width=$width&height=$height&nologo=true&seed=$seed';
+    final res = await http
+        .get(Uri.parse(url))
+        .timeout(const Duration(seconds: 120));
+    if (res.statusCode == 429) {
+      throw Exception('درخواست زیاد است؛ کمی بعد دوباره امتحان کن.');
+    }
+    final type = res.headers['content-type'] ?? '';
+    if (res.statusCode != 200 || !type.startsWith('image')) {
+      throw Exception('جواب درست نداد (کد ${res.statusCode}).');
+    }
+    return res.bodyBytes;
+  }
+}
+
+/// Cloudflare Workers AI with the FLUX.1 schnell model (free daily quota).
+/// The model returns a square image; the caller crops it to the frame.
+class CloudflareEngine implements ImageEngine {
+  CloudflareEngine(this.accountId, this.token);
+
+  final String accountId;
+  final String token;
+
+  static const String model = '@cf/black-forest-labs/flux-1-schnell';
+
+  @override
+  String get name => 'Cloudflare FLUX';
+
+  @override
+  Future<Uint8List> generate(String prompt, int width, int height) async {
+    final url = 'https://api.cloudflare.com/client/v4/accounts/'
+        '$accountId/ai/run/$model';
+    final res = await http
+        .post(
+          Uri.parse(url),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: json.encode({'prompt': prompt, 'steps': 4}),
+        )
+        .timeout(const Duration(seconds: 90));
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw Exception('Account ID یا توکن درست نیست.');
+    }
+    if (res.statusCode == 429) {
+      throw Exception('سهمیه‌ی رایگان امروز تمام شده.');
+    }
+    if (res.statusCode != 200) {
+      throw Exception('جواب درست نداد (کد ${res.statusCode}).');
+    }
+    final m = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final result = m['result'];
+    final b64 = result is Map<String, dynamic> ? result['image'] : null;
+    if (b64 is! String || b64.isEmpty) {
+      throw Exception('جواب بدون تصویر بود.');
+    }
+    return base64.decode(b64);
+  }
+}
+
+# ===== lib/image_engine_panel.dart =====
+import 'package:flutter/material.dart';
+
+import 'image_engine.dart';
+import 'image_make.dart';
+
+class ImageEnginePanel extends StatefulWidget {
+  const ImageEnginePanel({super.key});
+
+  @override
+  State<ImageEnginePanel> createState() => _ImageEnginePanelState();
+}
+
+class _ImageEnginePanelState extends State<ImageEnginePanel> {
+  final TextEditingController _id = TextEditingController();
+  final TextEditingController _token = TextEditingController();
+  String _note = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    CloudflareKeys.load().then((k) {
+      if (!mounted) return;
+      setState(() {
+        _id.text = k.accountId;
+        _token.text = k.token;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _id.dispose();
+    _token.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await CloudflareKeys.save(_id.text, _token.text);
+    if (mounted) setState(() => _note = 'کلیدها ذخیره شد.');
+  }
+
+  Future<void> _test() async {
+    await _save();
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _note = 'در حال آزمایش...';
+    });
+    String result;
+    try {
+      final e = CloudflareEngine(_id.text.trim(), _token.text.trim());
+      await e.generate('a red apple', 512, 512);
+      result = 'اتصال درست است.';
+    } catch (err) {
+      result = 'خطا: ${err.toString().replaceFirst('Exception: ', '')}';
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _note = result;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'رایگان از Cloudflare (Workers AI). بدون کلید، عکس با Pollinations ساخته می‌شود.',
+          style: TextStyle(fontSize: 12),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _id,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'Account ID',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _token,
+          obscureText: true,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'API Token',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonal(
+                onPressed: _busy ? null : _save,
+                child: const Text('ذخیره'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _busy ? null : _test,
+                child: const Text('آزمایش اتصال'),
+              ),
+            ),
+          ],
+        ),
+        if (_note.isNotEmpty) Text(_note),
+      ],
+    );
+  }
+}
+
+# ===== lib/image_make.dart =====
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'image_engine.dart';
+
+class CloudflareKeys {
+  const CloudflareKeys(this.accountId, this.token);
+
+  final String accountId;
+  final String token;
+
+  bool get ready => accountId.isNotEmpty && token.isNotEmpty;
+
+  static Future<CloudflareKeys> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return CloudflareKeys(
+      prefs.getString('cf_account_id') ?? '',
+      prefs.getString('cf_api_token') ?? '',
+    );
+  }
+
+  static Future<void> save(String accountId, String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('cf_account_id', accountId.trim());
+    await prefs.setString('cf_api_token', token.trim());
+  }
+}
+
+class ImageResult {
+  const ImageResult(this.bytes, this.engine);
+
+  final Uint8List bytes;
+  final String engine;
+}
+
+/// Tries Cloudflare first (when its keys are saved), then Pollinations.
+Future<ImageResult> makeImage(String prompt, int width, int height) async {
+  final keys = await CloudflareKeys.load();
+  final engines = <ImageEngine>[
+    if (keys.ready) CloudflareEngine(keys.accountId, keys.token),
+    PollinationsEngine(),
+  ];
+  final errors = <String>[];
+  for (final e in engines) {
+    try {
+      return ImageResult(await e.generate(prompt, width, height), e.name);
+    } catch (err) {
+      final msg = err.toString().replaceFirst('Exception: ', '');
+      errors.add('${e.name}: $msg');
+    }
+  }
+  throw Exception(errors.join('\n'));
+}
+
+bool isPng(Uint8List b) => b.length > 4 && b[0] == 0x89 && b[1] == 0x50;
+
+/// Centre-crops an image to the wanted width/height ratio.
+Future<Uint8List> cropToRatio(Uint8List bytes, double ratio) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  final frame = await codec.getNextFrame();
+  codec.dispose();
+  final img = frame.image;
+  final w = img.width.toDouble();
+  final h = img.height.toDouble();
+  if ((w / h - ratio).abs() < 0.02) {
+    img.dispose();
+    return bytes;
+  }
+  var cw = w;
+  var ch = h;
+  if (w / h > ratio) {
+    cw = h * ratio;
+  } else {
+    ch = w / ratio;
+  }
+  final rec = ui.PictureRecorder();
+  ui.Canvas(rec).drawImageRect(
+    img,
+    ui.Rect.fromLTWH((w - cw) / 2, (h - ch) / 2, cw, ch),
+    ui.Rect.fromLTWH(0, 0, cw, ch),
+    ui.Paint()..filterQuality = ui.FilterQuality.high,
+  );
+  final out = await rec.endRecording().toImage(cw.round(), ch.round());
+  final data = await out.toByteData(format: ui.ImageByteFormat.png);
+  img.dispose();
+  out.dispose();
+  return data!.buffer.asUint8List();
+}
+
 # ===== lib/logo_sticker.dart =====
 import 'dart:io';
 
@@ -5171,6 +5467,7 @@ import 'app_theme.dart';
 import 'engine_panel.dart';
 import 'error_log.dart';
 import 'glossary_page.dart';
+import 'image_engine_panel.dart';
 import 'pipeline.dart';
 import 'user_fonts.dart';
 
@@ -5203,6 +5500,9 @@ class SettingsTab extends StatelessWidget {
           const Divider(height: 32),
           const Text('موتور تشخیص گفتار'),
           EnginePanel(p: p, url: url),
+          const Divider(height: 32),
+          const Text('ساخت عکس با هوش مصنوعی'),
+          const ImageEnginePanel(),
           const Divider(height: 32),
           ListTile(
             leading: const Icon(Icons.menu_book),
@@ -5728,6 +6028,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'api_key_store.dart';
+import 'image_make.dart';
 
 class BgSpec {
   const BgSpec(this.name, this.colors, {this.radial = false});
@@ -5879,32 +6180,25 @@ Future<String> _toEnglish(String text) async {
   }
 }
 
-/// Makes an image with the free Pollinations service (no key needed).
-Future<File> generateAiImage(String prompt, double ratio) async {
+/// Makes an image with the best engine available: Cloudflare FLUX when its
+/// keys are saved, otherwise free Pollinations. Returns the file and engine.
+Future<(File, String)> generateAiImage(String prompt, double ratio) async {
   final english = await _toEnglish(prompt.trim());
   int snap(double v) => (v / 8).round() * 8;
   final w = ratio <= 1 ? snap(1280 * ratio) : 1280;
   final h = ratio <= 1 ? 1280 : snap(1280 / ratio);
-  final text = Uri.encodeComponent(
+  final made = await makeImage(
     '$english, no text, no letters, no watermark',
+    w,
+    h,
   );
-  final seed = math.Random().nextInt(1 << 30);
-  final url =
-      'https://image.pollinations.ai/prompt/$text?width=$w&height=$h&nologo=true&seed=$seed';
-  final res = await http
-      .get(Uri.parse(url))
-      .timeout(const Duration(seconds: 120));
-  if (res.statusCode == 429) {
-    throw Exception('درخواست زیاد است؛ حدود ۱۵ ثانیه بعد دوباره امتحان کن.');
-  }
-  final type = res.headers['content-type'] ?? '';
-  if (res.statusCode != 200 || !type.startsWith('image')) {
-    throw Exception('سرویس تصویر جواب درست نداد (کد ${res.statusCode}).');
-  }
+  final bytes = await cropToRatio(made.bytes, ratio);
   final dir = await _folder('ai_images');
-  final f = File('${dir.path}/ai_${DateTime.now().millisecondsSinceEpoch}.jpg');
-  await f.writeAsBytes(res.bodyBytes);
-  return f;
+  final ext = isPng(bytes) ? 'png' : 'jpg';
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  final f = File('${dir.path}/ai_$stamp.$ext');
+  await f.writeAsBytes(bytes);
+  return (f, made.engine);
 }
 
 Future<File?> showAiSheet(BuildContext context, double ratio) {
@@ -5926,6 +6220,7 @@ class _AiSheet extends StatefulWidget {
 
 class _AiSheetState extends State<_AiSheet> {
   String _prompt = '';
+  String _engine = '';
   bool _busy = false;
   String? _error;
   File? _result;
@@ -5937,8 +6232,13 @@ class _AiSheetState extends State<_AiSheet> {
       _error = null;
     });
     try {
-      final f = await generateAiImage(_prompt, widget.ratio);
-      if (mounted) setState(() => _result = f);
+      final (f, engine) = await generateAiImage(_prompt, widget.ratio);
+      if (mounted) {
+        setState(() {
+          _result = f;
+          _engine = engine;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -5978,6 +6278,11 @@ class _AiSheetState extends State<_AiSheet> {
               const SizedBox(height: 12),
               if (result != null)
                 SizedBox(height: 260, child: Image.file(result)),
+              if (result != null && _engine.isNotEmpty)
+                Text(
+                  'ساخته‌شده با $_engine',
+                  style: const TextStyle(fontSize: 12),
+                ),
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
                 Text(

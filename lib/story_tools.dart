@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'api_key_store.dart';
+import 'image_make.dart';
 
 class BgSpec {
   const BgSpec(this.name, this.colors, {this.radial = false});
@@ -159,32 +160,25 @@ Future<String> _toEnglish(String text) async {
   }
 }
 
-/// Makes an image with the free Pollinations service (no key needed).
-Future<File> generateAiImage(String prompt, double ratio) async {
+/// Makes an image with the best engine available: Cloudflare FLUX when its
+/// keys are saved, otherwise free Pollinations. Returns the file and engine.
+Future<(File, String)> generateAiImage(String prompt, double ratio) async {
   final english = await _toEnglish(prompt.trim());
   int snap(double v) => (v / 8).round() * 8;
   final w = ratio <= 1 ? snap(1280 * ratio) : 1280;
   final h = ratio <= 1 ? 1280 : snap(1280 / ratio);
-  final text = Uri.encodeComponent(
+  final made = await makeImage(
     '$english, no text, no letters, no watermark',
+    w,
+    h,
   );
-  final seed = math.Random().nextInt(1 << 30);
-  final url =
-      'https://image.pollinations.ai/prompt/$text?width=$w&height=$h&nologo=true&seed=$seed';
-  final res = await http
-      .get(Uri.parse(url))
-      .timeout(const Duration(seconds: 120));
-  if (res.statusCode == 429) {
-    throw Exception('درخواست زیاد است؛ حدود ۱۵ ثانیه بعد دوباره امتحان کن.');
-  }
-  final type = res.headers['content-type'] ?? '';
-  if (res.statusCode != 200 || !type.startsWith('image')) {
-    throw Exception('سرویس تصویر جواب درست نداد (کد ${res.statusCode}).');
-  }
+  final bytes = await cropToRatio(made.bytes, ratio);
   final dir = await _folder('ai_images');
-  final f = File('${dir.path}/ai_${DateTime.now().millisecondsSinceEpoch}.jpg');
-  await f.writeAsBytes(res.bodyBytes);
-  return f;
+  final ext = isPng(bytes) ? 'png' : 'jpg';
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  final f = File('${dir.path}/ai_$stamp.$ext');
+  await f.writeAsBytes(bytes);
+  return (f, made.engine);
 }
 
 Future<File?> showAiSheet(BuildContext context, double ratio) {
@@ -206,6 +200,7 @@ class _AiSheet extends StatefulWidget {
 
 class _AiSheetState extends State<_AiSheet> {
   String _prompt = '';
+  String _engine = '';
   bool _busy = false;
   String? _error;
   File? _result;
@@ -217,8 +212,13 @@ class _AiSheetState extends State<_AiSheet> {
       _error = null;
     });
     try {
-      final f = await generateAiImage(_prompt, widget.ratio);
-      if (mounted) setState(() => _result = f);
+      final (f, engine) = await generateAiImage(_prompt, widget.ratio);
+      if (mounted) {
+        setState(() {
+          _result = f;
+          _engine = engine;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -258,6 +258,11 @@ class _AiSheetState extends State<_AiSheet> {
               const SizedBox(height: 12),
               if (result != null)
                 SizedBox(height: 260, child: Image.file(result)),
+              if (result != null && _engine.isNotEmpty)
+                Text(
+                  'ساخته‌شده با $_engine',
+                  style: const TextStyle(fontSize: 12),
+                ),
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
                 Text(

@@ -4,6 +4,7 @@ import 'app_theme.dart';
 import 'engine_panel.dart';
 import 'error_log.dart';
 import 'glossary_page.dart';
+import 'image_engine_panel.dart';
 import 'pipeline.dart';
 import 'user_fonts.dart';
 
@@ -36,6 +37,9 @@ class SettingsTab extends StatelessWidget {
           const Divider(height: 32),
           const Text('موتور تشخیص گفتار'),
           EnginePanel(p: p, url: url),
+          const Divider(height: 32),
+          const Text('ساخت عکس با هوش مصنوعی'),
+          const ImageEnginePanel(),
           const Divider(height: 32),
           ListTile(
             leading: const Icon(Icons.menu_book),
