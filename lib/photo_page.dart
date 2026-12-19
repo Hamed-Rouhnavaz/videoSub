@@ -305,7 +305,11 @@ class _PhotoPageState extends State<PhotoPage> {
 
   void _assistant() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+      MaterialPageRoute<void>(
+        builder: (_) => AiChatPage(
+          attach: _slides.isEmpty ? null : _slide.path,
+        ),
+      ),
     );
   }
 

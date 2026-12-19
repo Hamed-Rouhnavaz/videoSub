@@ -341,6 +341,9 @@ flutter {
 </manifest>
 
 # ===== lib/ai_chat_page.dart =====
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'ai_chat_service.dart';
@@ -352,7 +355,9 @@ const List<String> _kStarters = [
 ];
 
 class AiChatPage extends StatefulWidget {
-  const AiChatPage({super.key});
+  const AiChatPage({super.key, this.attach});
+
+  final String? attach;
 
   @override
   State<AiChatPage> createState() => _AiChatPageState();
@@ -361,10 +366,12 @@ class AiChatPage extends StatefulWidget {
 class _AiChatPageState extends State<AiChatPage> {
   final TextEditingController _text = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  String? _pending;
 
   @override
   void initState() {
     super.initState();
+    _pending = widget.attach;
     aiChat.addListener(_changed);
   }
 
@@ -392,7 +399,16 @@ class _AiChatPageState extends State<AiChatPage> {
   void _send([String? preset]) {
     final t = preset ?? _text.text;
     if (preset == null) _text.clear();
-    aiChat.send(t);
+    final img = _pending;
+    setState(() => _pending = null);
+    aiChat.send(t, image: img);
+  }
+
+  Future<void> _pickImage() async {
+    const group = XTypeGroup(label: 'عکس', mimeTypes: ['image/*']);
+    final f = await openFile(acceptedTypeGroups: [group]);
+    if (f == null || !mounted) return;
+    setState(() => _pending = f.path);
   }
 
   Widget _bubble(BuildContext context, ChatMsg m) {
@@ -411,11 +427,32 @@ class _AiChatPageState extends State<AiChatPage> {
           color: m.mine ? cs.primaryContainer : cs.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: SelectableText(
-          m.text,
-          style: TextStyle(
-            color: m.mine ? cs.onPrimaryContainer : cs.onSurface,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (m.image != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(
+                    File(m.image!),
+                    height: 140,
+                    cacheHeight: 280,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) =>
+                        const Icon(Icons.broken_image),
+                  ),
+                ),
+              ),
+            SelectableText(
+              m.text,
+              style: TextStyle(
+                color: m.mine ? cs.onPrimaryContainer : cs.onSurface,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -431,7 +468,7 @@ class _AiChatPageState extends State<AiChatPage> {
             const Icon(Icons.forum_outlined, size: 48),
             const SizedBox(height: 12),
             const Text(
-              'با دستیار حرف بزن؛ برای ایده، کپشن و طراحی استوری و پست.',
+              'با دستیار حرف بزن؛ برای ایده، کپشن و طراحی استوری و پست. می‌توانی عکس هم بفرستی.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
@@ -485,12 +522,49 @@ class _AiChatPageState extends State<AiChatPage> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
+          if (_pending != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.file(
+                      File(_pending!),
+                      height: 56,
+                      width: 56,
+                      cacheWidth: 112,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) =>
+                          const Icon(Icons.broken_image),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'عکس همراه پیام می‌رود',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'برداشتن عکس',
+                    onPressed: () => setState(() => _pending = null),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: 'افزودن عکس',
+                    onPressed: busy ? null : _pickImage,
+                    icon: const Icon(Icons.add_photo_alternate),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _text,
@@ -525,12 +599,14 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_key_store.dart';
+import 'chat_image.dart';
 
 class ChatMsg {
-  const ChatMsg(this.mine, this.text);
+  const ChatMsg(this.mine, this.text, {this.image});
 
   final bool mine;
   final String text;
+  final String? image;
 }
 
 const String _kChatUrl = 'https://api.groq.com/openai/v1/chat/completions';
@@ -541,20 +617,22 @@ const List<String> _kChatModels = [
   'qwen/qwen3.8-27b',
 ];
 
+const List<String> _kVisionModels = ['qwen/qwen3.8-27b'];
+
 const String _kChatSystem =
     'You are a friendly creative assistant inside a Persian photo and video '
     'editing app. The user makes Instagram stories, posts, reels covers and '
     'subtitled videos. Reply in Persian unless the user writes in another '
     'language. Be short and practical: give concrete ideas, caption texts, '
     'color and layout suggestions. Use plain text only, no markdown, no '
-    'asterisks, no tables.';
+    'asterisks, no tables. When the user sends a photo, look at it carefully '
+    'and base your ideas on what you really see in it.';
 
 /// One shared conversation, used by the assistant tab and the photo page.
 class AiChat extends ChangeNotifier {
   final List<ChatMsg> messages = [];
   bool busy = false;
   String error = '';
-  List<String>? _alive;
 
   void clear() {
     messages.clear();
@@ -562,10 +640,11 @@ class AiChat extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> send(String text) async {
+  Future<void> send(String text, {String? image}) async {
     final t = text.trim();
-    if (t.isEmpty || busy) return;
-    messages.add(ChatMsg(true, t));
+    if ((t.isEmpty && image == null) || busy) return;
+    final shown = t.isEmpty ? 'این عکس را ببین و ایده بده.' : t;
+    messages.add(ChatMsg(true, shown, image: image));
     error = '';
     busy = true;
     notifyListeners();
@@ -578,12 +657,11 @@ class AiChat extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Keeps only the models that Groq still lists, so a retired model is
-  /// skipped instead of breaking the chat.
-  Future<List<String>> _models(String key) async {
-    final cached = _alive;
-    if (cached != null) return cached;
-    var list = List<String>.from(_kChatModels);
+  Set<String>? _ids;
+
+  /// Model ids that Groq lists right now (null when the list is unavailable).
+  Future<Set<String>?> _liveIds(String key) async {
+    if (_ids != null) return _ids;
     try {
       final res = await http
           .get(
@@ -593,18 +671,24 @@ class AiChat extends ChangeNotifier {
           .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final m = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        final ids = (m['data'] as List)
+        _ids = (m['data'] as List)
             .map((e) => (e as Map)['id'])
             .whereType<String>()
             .toSet();
-        final alive = list.where(ids.contains).toList();
-        if (alive.isNotEmpty) list = alive;
       }
     } catch (_) {
-      // keep the default list
+      // no list: use the default models
     }
-    _alive = list;
-    return list;
+    return _ids;
+  }
+
+  /// Keeps only the wanted models that Groq still lists, so a retired model
+  /// is skipped instead of breaking the chat.
+  Future<List<String>> _pick(String key, List<String> wanted) async {
+    final ids = await _liveIds(key);
+    if (ids == null) return wanted;
+    final alive = wanted.where(ids.contains).toList();
+    return alive.isEmpty ? wanted : alive;
   }
 
   Future<String> _ask() async {
@@ -615,14 +699,44 @@ class AiChat extends ChangeNotifier {
     final recent = messages.length > 12
         ? messages.sublist(messages.length - 12)
         : messages;
-    final body = [
+    var lastImage = -1;
+    for (var i = 0; i < recent.length; i++) {
+      if (recent[i].image != null) lastImage = i;
+    }
+    final body = <Map<String, dynamic>>[
       {'role': 'system', 'content': _kChatSystem},
-      for (final m in recent)
-        {'role': m.mine ? 'user' : 'assistant', 'content': m.text},
     ];
+    for (var i = 0; i < recent.length; i++) {
+      final m = recent[i];
+      final role = m.mine ? 'user' : 'assistant';
+      if (i == lastImage) {
+        String url;
+        try {
+          url = await chatImageDataUrl(m.image!);
+        } catch (_) {
+          throw Exception('عکس خوانده نشد؛ دوباره انتخابش کن.');
+        }
+        body.add({
+          'role': role,
+          'content': [
+            {'type': 'text', 'text': m.text},
+            {
+              'type': 'image_url',
+              'image_url': {'url': url},
+            },
+          ],
+        });
+      } else {
+        body.add({
+          'role': role,
+          'content': m.image == null ? m.text : '[photo] ${m.text}',
+        });
+      }
+    }
+    final wanted = lastImage >= 0 ? _kVisionModels : _kChatModels;
     var why = '';
     String? fatal;
-    for (final model in await _models(key)) {
+    for (final model in await _pick(key, wanted)) {
       try {
         final res = await http
             .post(
@@ -1012,6 +1126,24 @@ class BackgroundKeeper {
       await FlutterForegroundTask.stopService();
     } catch (_) {}
   }
+}
+
+# ===== lib/chat_image.dart =====
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+/// Shrinks a photo to 768 px wide and returns it as a PNG data URL, small
+/// enough for the vision request.
+Future<String> chatImageDataUrl(String path) async {
+  final bytes = await File(path).readAsBytes();
+  final codec = await ui.instantiateImageCodec(bytes, targetWidth: 768);
+  final frame = await codec.getNextFrame();
+  codec.dispose();
+  final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+  frame.image.dispose();
+  final b64 = base64Encode(data!.buffer.asUint8List());
+  return 'data:image/png;base64,$b64';
 }
 
 # ===== lib/chunk_planner.dart =====
@@ -3756,7 +3888,11 @@ class _PhotoPageState extends State<PhotoPage> {
 
   void _assistant() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const AiChatPage()),
+      MaterialPageRoute<void>(
+        builder: (_) => AiChatPage(
+          attach: _slides.isEmpty ? null : _slide.path,
+        ),
+      ),
     );
   }
 

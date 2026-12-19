@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'ai_chat_service.dart';
@@ -9,7 +12,9 @@ const List<String> _kStarters = [
 ];
 
 class AiChatPage extends StatefulWidget {
-  const AiChatPage({super.key});
+  const AiChatPage({super.key, this.attach});
+
+  final String? attach;
 
   @override
   State<AiChatPage> createState() => _AiChatPageState();
@@ -18,10 +23,12 @@ class AiChatPage extends StatefulWidget {
 class _AiChatPageState extends State<AiChatPage> {
   final TextEditingController _text = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  String? _pending;
 
   @override
   void initState() {
     super.initState();
+    _pending = widget.attach;
     aiChat.addListener(_changed);
   }
 
@@ -49,7 +56,16 @@ class _AiChatPageState extends State<AiChatPage> {
   void _send([String? preset]) {
     final t = preset ?? _text.text;
     if (preset == null) _text.clear();
-    aiChat.send(t);
+    final img = _pending;
+    setState(() => _pending = null);
+    aiChat.send(t, image: img);
+  }
+
+  Future<void> _pickImage() async {
+    const group = XTypeGroup(label: 'عکس', mimeTypes: ['image/*']);
+    final f = await openFile(acceptedTypeGroups: [group]);
+    if (f == null || !mounted) return;
+    setState(() => _pending = f.path);
   }
 
   Widget _bubble(BuildContext context, ChatMsg m) {
@@ -68,11 +84,32 @@ class _AiChatPageState extends State<AiChatPage> {
           color: m.mine ? cs.primaryContainer : cs.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: SelectableText(
-          m.text,
-          style: TextStyle(
-            color: m.mine ? cs.onPrimaryContainer : cs.onSurface,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (m.image != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(
+                    File(m.image!),
+                    height: 140,
+                    cacheHeight: 280,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) =>
+                        const Icon(Icons.broken_image),
+                  ),
+                ),
+              ),
+            SelectableText(
+              m.text,
+              style: TextStyle(
+                color: m.mine ? cs.onPrimaryContainer : cs.onSurface,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -88,7 +125,7 @@ class _AiChatPageState extends State<AiChatPage> {
             const Icon(Icons.forum_outlined, size: 48),
             const SizedBox(height: 12),
             const Text(
-              'با دستیار حرف بزن؛ برای ایده، کپشن و طراحی استوری و پست.',
+              'با دستیار حرف بزن؛ برای ایده، کپشن و طراحی استوری و پست. می‌توانی عکس هم بفرستی.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
@@ -142,12 +179,49 @@ class _AiChatPageState extends State<AiChatPage> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
+          if (_pending != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.file(
+                      File(_pending!),
+                      height: 56,
+                      width: 56,
+                      cacheWidth: 112,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) =>
+                          const Icon(Icons.broken_image),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'عکس همراه پیام می‌رود',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'برداشتن عکس',
+                    onPressed: () => setState(() => _pending = null),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: 'افزودن عکس',
+                    onPressed: busy ? null : _pickImage,
+                    icon: const Icon(Icons.add_photo_alternate),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _text,
